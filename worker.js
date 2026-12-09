@@ -79,19 +79,24 @@ async function handle(req, env) {
   const tgUser = await verifyInitData(raw, env.BOT_TOKEN);
   if (!tgUser) return reply({ error: "Откройте приложение через Telegram" }, 401);
   const user = await ensureUser(env, tgUser), vip = isVip(user);
-  const limit = vip ? Number(env.VIP_DAILY_LIMIT || 50) : Number(env.FREE_DAILY_LIMIT || 3);
-  const today = new Date().toISOString().slice(0, 10), uid = String(tgUser.id);
+  const uid = String(tgUser.id);
+  const adminIds = (env.ADMIN_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
+  const isAdmin = adminIds.includes(uid);
+  const limit = isAdmin ? null : (vip ? Number(env.VIP_DAILY_LIMIT || 50) : Number(env.FREE_DAILY_LIMIT || 3));
+  const today = new Date().toISOString().slice(0, 10);
 
   if (path === "/api/me") {
     const usage = await env.DB.prepare("SELECT count FROM daily_usage WHERE telegram_id=? AND day=?").bind(uid, today).first();
-    return reply({ user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, vip_until: user.vip_until }, usage: { used: usage?.count || 0, limit } });
+    return reply({ user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until }, usage: { used: usage?.count || 0, limit, unlimited: isAdmin } });
   }
 
   if (path === "/api/search" && req.method === "POST") {
     const body = await req.json();
-    await env.DB.prepare("INSERT INTO daily_usage(telegram_id,day,count) VALUES(?,?,0) ON CONFLICT(telegram_id,day) DO NOTHING").bind(uid, today).run();
-    const inc = await env.DB.prepare("UPDATE daily_usage SET count=count+1 WHERE telegram_id=? AND day=? AND count<?").bind(uid, today, limit).run();
-    if (!inc.meta?.changes) return reply({ error: "Дневной лимит исчерпан. Подключите VIP для 50 поисков в день." }, 429);
+    if (!isAdmin) {
+      await env.DB.prepare("INSERT INTO daily_usage(telegram_id,day,count) VALUES(?,?,0) ON CONFLICT(telegram_id,day) DO NOTHING").bind(uid, today).run();
+      const inc = await env.DB.prepare("UPDATE daily_usage SET count=count+1 WHERE telegram_id=? AND day=? AND count<?").bind(uid, today, limit).run();
+      if (!inc.meta?.changes) return reply({ error: "Дневной лимит исчерпан. Подключите VIP для 50 поисков в день." }, 429);
+    }
     let sql = "SELECT id,source,title,price,year,region,url,image_url,created_at FROM listings WHERE 1=1", args = [];
     const phrase = [body.make, body.model].filter(Boolean).join(" ");
     if (phrase) { sql += " AND title LIKE ?"; args.push("%" + phrase + "%"); }
