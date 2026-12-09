@@ -401,7 +401,8 @@ async function buyVip(days) {
 }
 $("#userListingForm")?.addEventListener("submit", async event => {
   event.preventDefault();
-  const form = Object.fromEntries(new FormData(event.currentTarget));
+  const formElement = event.currentTarget;
+  const form = Object.fromEntries(new FormData(formElement));
   const listing = {
     make: form.make.trim(), model: form.model.trim(), price: Number(form.price),
     year: form.year ? Number(form.year) : null, region: form.region.trim(),
@@ -415,7 +416,7 @@ $("#userListingForm")?.addEventListener("submit", async event => {
     if (!data.url) throw new Error("Не удалось создать счёт Telegram Stars.");
     tg?.openInvoice(data.url, async status => {
       if (status === "paid") {
-        event.currentTarget.reset();
+        formElement.reset();
         show("Объявление опубликовано", "<p>Оплата получена. Ваш автомобиль добавлен в базу и останется в поиске без срока удаления.</p>");
         await updateDatabaseCount();
       }
