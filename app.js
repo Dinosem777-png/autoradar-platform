@@ -474,6 +474,43 @@ $("#userListingForm")?.addEventListener("submit", async event => {
 $("#vip7Btn").onclick = () => buyVip(7);
 $("#vip30Btn").onclick = () => buyVip(30);
 
+function showRoulette() {
+  const referral = me?.referral || {};
+  const spins = Number(me?.roulette?.spins || 0);
+  show("🎡 Рулетка AutoRadar", "<div class='roulette-box'><p>Пригласи одного нового пользователя — получи 1 прокрутку. Друг должен впервые запустить бота по твоей ссылке.</p><div class='roulette-wheel' id='rouletteWheel'><span>🎁</span></div><b>Доступно прокруток: <span id='rouletteSpins'>" + spins + "</span></b><button id='spinRoulette' class='gold' type='button' " + (spins < 1 ? "disabled" : "") + ">🎡 Крутить рулетку</button><button id='shareReferral' class='primary' type='button'>Пригласить друга</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button><p id='rouletteResult' class='muted'>Награда начисляется автоматически после прокрутки.</p><button id='watchAd' class='ghost' type='button' disabled>📺 Получить прокрутку за рекламу — скоро</button><small class='muted'>Просмотр рекламы появится после подключения рекламной сети.</small></div><div class='referral-box'><h3>🎁 Приглашай друзей</h3><p>Каждый новый пользователь, впервые запустивший бота по твоей ссылке, даёт одну прокрутку рулетки.</p><b>Приглашено: " + Number(referral.count || 0) + "</b></div>");
+  const spin = $("#spinRoulette");
+  if (spin) spin.onclick = async () => {
+    spin.disabled = true;
+    const resultBox = $("#rouletteResult");
+    resultBox.textContent = "Рулетка крутится…";
+    try {
+      const result = await api("/api/roulette/spin", {});
+      const wheel = $("#rouletteWheel");
+      if (wheel) { wheel.classList.remove("spinning"); void wheel.offsetWidth; wheel.classList.add("spinning"); }
+      me.roulette = { spins: result.spins };
+      if (result.vip_until) me.user.vip_until = result.vip_until;
+      resultBox.textContent = result.label;
+      $("#rouletteSpins").textContent = String(result.spins);
+      spin.disabled = result.spins < 1;
+      if (result.prize !== "empty") {
+        await init();
+        $("#rouletteResult").textContent = result.label + " Premium начислен!";
+      }
+    } catch (error) { resultBox.textContent = error.message; spin.disabled = false; }
+  };
+  const share = $("#shareReferral");
+  if (share) share.onclick = () => {
+    const link = referral.link || "";
+    const shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Присоединяйся к AutoRadar — ищи автомобили вместе со мной!");
+    if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl); else window.open(shareUrl, "_blank");
+  };
+  const copy = $("#copyReferral");
+  if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(referral.link || ""); copy.textContent = "Ссылка скопирована ✓"; }
+    catch { copy.textContent = referral.link || "Не удалось скопировать"; }
+  };
+}
+
 function showProfile() {
   const referral = me?.referral || {};
   const isPremium = !!(me?.user?.is_vip || me?.user?.is_admin);
@@ -546,7 +583,7 @@ document.querySelectorAll("nav button").forEach(button => {
   button.onclick = () => {
     document.querySelectorAll("nav button").forEach(item => item.classList.remove("active"));
     button.classList.add("active");
-    if (button.dataset.tab === "saved") loadSavedSearches();
+    if (button.dataset.tab === "roulette") showRoulette();
     if (button.dataset.tab === "new") loadVipNewListings();
     if (button.dataset.tab === "profile") showProfile();
   };
