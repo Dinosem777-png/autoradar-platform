@@ -71,6 +71,20 @@ async function runSearch(filters) {
   renderListings(data.items || []);
 }
 
+async function updateDatabaseCount() {
+  const target = $("#databaseCount");
+  if (!target) return;
+  try {
+    const response = await fetch(API + "/api/public/stats", { cache: "no-store" });
+    if (!response.ok) throw new Error("stats unavailable");
+    const data = await response.json();
+    target.textContent = new Intl.NumberFormat("ru-RU").format(Number(data.listings || 0));
+    target.title = data.updated_at ? "Обновлено: " + new Date(data.updated_at).toLocaleTimeString("ru-RU") : "";
+  } catch (error) {
+    target.textContent = "Временно недоступно";
+  }
+}
+
 async function updateNewListingsCount() {
   if (!me?.user?.is_vip && !me?.user?.is_admin) return;
   try {
