@@ -128,7 +128,7 @@ nav button{min-height:44px;padding:4px 3px;gap:2px;border-radius:11px;font-size:
 .roulette-labels{position:absolute;inset:0;color:#fff;text-shadow:0 2px 3px #000;font-size:9px;font-weight:900;letter-spacing:.5px}
 .roulette-labels span{position:absolute;left:50%;top:19px;width:62px;margin-left:-31px;text-align:center;transform-origin:50% 95px}
 .roulette-labels span:nth-child(1){transform:rotate(0deg)}
-.roulette-labels span:nth-child(2){transform:rotate(45deg);color:#fff3b0}
+.roulette-labels span:nth-child(2){transform:rotate(315deg);color:#fff3b0}
 .roulette-labels span:nth-child(3){transform:rotate(90deg)}
 .roulette-labels span:nth-child(4){transform:rotate(135deg)}
 .roulette-labels span:nth-child(5){transform:rotate(180deg)}
