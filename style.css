@@ -94,3 +94,12 @@ nav button{min-height:44px;padding:4px 3px;gap:2px;border-radius:11px;font-size:
 .ref-progress span{display:block;height:100%;background:linear-gradient(90deg,#35c995,#63a9ff);border-radius:8px}
 .referral-box button{margin-top:8px}
 @media(max-width:350px){.vip-prices{grid-template-columns:1fr}.vip-prices small{grid-column:1}}
+
+
+/* Keep profile/admin sheets above the floating navigation */
+.modal{z-index:100}
+.modal-card{position:relative;z-index:101}
+@media(max-width:440px){
+  .modal{padding:8px 8px calc(12px + env(safe-area-inset-bottom));z-index:100}
+  .modal-card{max-height:calc(100dvh - 28px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
+}
