@@ -345,9 +345,8 @@ async function collectVkGroups(env) {
       if (data.error) throw new Error("VK API: " + (data.error.error_msg || "ошибка доступа") + " (код " + data.error.error_code + ")");
       for (const post of (data.response?.items || [])) {
         const body = String(post.text || "").replace(/\s+/g, " ").trim();
-        if (!body || !isCarPost(body)) continue;
-        const priceMatch = body.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || body.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
-        const yearMatch = body.match(/\b(19[89]\d|20[0-2]\d)\b/);
+        const parsed = extractCarListing(body);
+        if (!parsed) continue;
         let photo = null;
         for (const attachment of (post.attachments || [])) if (attachment.type === "photo") {
           const sizes = attachment.photo?.sizes || [];
