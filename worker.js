@@ -47,6 +47,43 @@ async function ensureUser(env, u) {
 }
 function isVip(user) { return !!user.vip_until && Date.parse(user.vip_until) > Date.now(); }
 
+async function ensureReferralTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, referrer_id TEXT NOT NULL, referred_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_rewards (referrer_id TEXT PRIMARY KEY, rewarded_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+}
+async function ensureNotificationTable(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS vip_notification_settings (telegram_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+}
+async function notifyVipUsers(env, item) {
+  await ensureNotificationTable(env);
+  const users = await env.DB.prepare("SELECT u.telegram_id FROM users u LEFT JOIN vip_notification_settings s ON s.telegram_id=u.telegram_id WHERE u.is_vip=1 AND u.vip_until>datetime('now') AND u.bot_started=1 AND COALESCE(s.enabled,1)=1").all();
+  const price = item.price ? new Intl.NumberFormat("ru-RU").format(item.price) + " ₽" : "Цена не указана";
+  const message = "🚗 Новое объявление в AutoRadar!\n" + String(item.title || "Автомобиль").slice(0, 500) + "\n💰 " + price + (item.year ? "\n📅 " + item.year : "") + (item.region ? "\n📍 " + item.region : "") + "\n\nОткрыть объявление: " + item.url;
+  for (const user of (users.results || [])) {
+    try { await telegram(env, "sendMessage", { chat_id: user.telegram_id, text: message, disable_web_page_preview: true }); } catch (e) {}
+  }
+}
+async function registerReferral(env, referredId, startPayload) {
+  const match = String(startPayload || "").match(/^ref_(\d+)$/);
+  if (!match || match[1] === String(referredId)) return;
+  await ensureReferralTables(env);
+  const referrerId = match[1];
+  const referrer = await env.DB.prepare("SELECT telegram_id FROM users WHERE telegram_id=?").bind(referrerId).first();
+  if (!referrer) return;
+  await env.DB.prepare("INSERT OR IGNORE INTO referrals(referrer_id,referred_id) VALUES(?,?)").bind(referrerId, String(referredId)).run();
+  const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id=?").bind(referrerId).first();
+  if (Number(count?.n || 0) >= 3) {
+    const reward = await env.DB.prepare("INSERT OR IGNORE INTO referral_rewards(referrer_id) VALUES(?)").bind(referrerId).run();
+    if (reward.meta?.changes) {
+      const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(referrerId).first();
+      const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
+      const until = new Date(base + 86400000).toISOString();
+      await env.DB.prepare("UPDATE users SET is_vip=1,vip_until=? WHERE telegram_id=?").bind(until, referrerId).run();
+      await telegram(env, "sendMessage", { chat_id: referrerId, text: "🎉 Вы пригласили 3 друзей! Вам начислен 1 день AutoRadar VIP бесплатно." }).catch(() => {});
+    }
+  }
+}
+
 function htmlText(value) {
   return String(value || "").replace(/<br\s*\/?\s*>/gi, "\n").replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
@@ -98,6 +135,7 @@ async function saveTelegramListing(env, item) {
   if (!existing) {
     const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
     if (saved?.id) await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run();
+    await notifyVipUsers(env, item);
   }
 }
 async function ensureSourcesTable(env) {
@@ -173,10 +211,15 @@ async function handle(req, env) {
     const update = await req.json();
     if (update.channel_post) await ingestTelegramMessage(env, update.channel_post, "telegram_channel");
     if (update.message?.chat && ["group", "supergroup"].includes(update.message.chat.type)) await ingestTelegramMessage(env, update.message, "telegram_group");
-    if (update.message?.from && update.message?.text === "/start") {
+    if (update.message?.from && /^\/start(?:\s|$)/.test(update.message?.text || "")) {
       const u = update.message.from;
+      const before = await env.DB.prepare("SELECT telegram_id FROM users WHERE telegram_id=?").bind(String(u.id)).first();
       await ensureUser(env, u);
-      await telegram(env, "sendMessage", { chat_id: u.id, text: "AutoRadar подключён. Откройте приложение через кнопку меню бота." }).catch(() => {});
+      await env.DB.prepare("UPDATE users SET bot_started=1 WHERE telegram_id=?").bind(String(u.id)).run();
+      await ensureNotificationTable(env);
+      await env.DB.prepare("INSERT OR IGNORE INTO vip_notification_settings(telegram_id,enabled) VALUES(?,1)").bind(String(u.id)).run();
+      if (!before) await registerReferral(env, u.id, (update.message.text || "").split(/\s+/)[1] || "");
+      await telegram(env, "sendMessage", { chat_id: u.id, text: "AutoRadar подключён! Откройте приложение через кнопку меню бота.\n\nVIP: 50 поисков в день, лента новых авто и уведомления. Пригласите 3 друзей по своей ссылке — получите 1 день VIP бесплатно." }).catch(() => {});
     }
     if (update.pre_checkout_query) {
       const q = update.pre_checkout_query;
@@ -190,12 +233,18 @@ async function handle(req, env) {
       const payment = await env.DB.prepare("SELECT * FROM payments WHERE payload=? AND telegram_id=? AND status='pending'")
         .bind(p.invoice_payload, String(u.id)).first();
       if (payment && Number(payment.stars) === Number(p.total_amount)) {
-        const until = new Date(Date.now() + 30 * 86400000).toISOString();
-        await env.DB.batch([
-          env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, p.invoice_payload),
-          env.DB.prepare("UPDATE users SET is_vip=1,vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
-        ]);
-        await telegram(env, "sendMessage", { chat_id: u.id, text: "VIP активирован на 30 дней! ⭐" }).catch(() => {});
+        const days = Number(String(p.invoice_payload || "").split(":")[1]);
+        const expected = days === 7 ? 300 : (days === 30 ? 600 : 0);
+        if (expected && expected === Number(payment.stars)) {
+          const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(String(u.id)).first();
+          const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
+          const until = new Date(base + days * 86400000).toISOString();
+          await env.DB.batch([
+            env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, p.invoice_payload),
+            env.DB.prepare("UPDATE users SET is_vip=1,vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
+          ]);
+          await telegram(env, "sendMessage", { chat_id: u.id, text: "⭐ AutoRadar VIP активирован на " + days + " дней! Уведомления о новых авто включены." }).catch(() => {});
+        }
       }
     }
     return reply({ ok: true });
@@ -214,7 +263,26 @@ async function handle(req, env) {
 
   if (path === "/api/me") {
     const usage = await env.DB.prepare("SELECT count FROM daily_usage WHERE telegram_id=? AND day=?").bind(uid, today).first();
-    return reply({ user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until }, usage: { used: usage?.count || 0, limit, unlimited: isAdmin } });
+    await ensureReferralTables(env);
+    await ensureNotificationTable(env);
+    const referrals = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id=?").bind(uid).first();
+    const reward = await env.DB.prepare("SELECT referrer_id FROM referral_rewards WHERE referrer_id=?").bind(uid).first();
+    const notification = await env.DB.prepare("SELECT enabled FROM vip_notification_settings WHERE telegram_id=?").bind(uid).first();
+    return reply({
+      user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until },
+      usage: { used: usage?.count || 0, limit, unlimited: isAdmin },
+      referral: { count: Number(referrals?.n || 0), rewarded: !!reward, link: "https://t.me/AutoRadarSearch_Bot?start=ref_" + uid },
+      notifications_enabled: notification ? !!notification.enabled : true
+    });
+  }
+
+  if (path === "/api/notifications" && req.method === "POST") {
+    if (!vip && !isAdmin) return reply({ error: "Уведомления доступны пользователям VIP." }, 403);
+    await ensureNotificationTable(env);
+    const body = await req.json();
+    const enabled = body.enabled ? 1 : 0;
+    await env.DB.prepare("INSERT INTO vip_notification_settings(telegram_id,enabled,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(telegram_id) DO UPDATE SET enabled=excluded.enabled,updated_at=datetime('now')").bind(uid, enabled).run();
+    return reply({ ok: true, enabled: !!enabled });
   }
 
   if (path === "/api/vip/new-listings" && req.method === "GET") {
@@ -261,12 +329,16 @@ async function handle(req, env) {
     return reply({ ok: true });
   }
   if (path === "/api/vip/invoice" && req.method === "POST") {
-    const price = Number(env.VIP_PRICE_STARS || 500);
-    const payload = "autoradar-vip:" + uid + ":" + crypto.randomUUID();
+    const body = await req.json().catch(() => ({}));
+    const days = Number(body.days);
+    const price = days === 7 ? 300 : (days === 30 ? 600 : 0);
+    if (!price) return reply({ error: "Выберите тариф на 7 или 30 дней." }, 400);
+    const payload = "autoradar-vip:" + days + ":" + uid + ":" + crypto.randomUUID();
     await env.DB.prepare("INSERT INTO payments(telegram_id,payload,stars,status) VALUES(?,?,?,'pending')").bind(uid, payload, price).run();
     const invoice = await telegram(env, "createInvoiceLink", {
-      title: "AutoRadar VIP на 30 дней", description: "50 поисков в день и сохранённые запросы.",
-      payload, currency: "XTR", prices: [{ label: "VIP 30 дней", amount: price }]
+      title: "AutoRadar VIP на " + days + " дней",
+      description: "50 поисков в день, новые объявления и уведомления в Telegram.",
+      payload, currency: "XTR", prices: [{ label: "VIP " + days + " дней", amount: price }]
     });
     return reply({ url: invoice });
   }
@@ -325,8 +397,14 @@ async function handle(req, env) {
       let imported = 0;
       for (const x of b.items) {
         if (!x.source || !x.external_id || !x.title || !x.url) continue;
+        const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
         await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=excluded.price,year=excluded.year,region=excluded.region,url=excluded.url,image_url=excluded.image_url")
           .bind(x.source, String(x.external_id), x.title, Number(x.price) || null, Number(x.year) || null, x.region || "", x.url, x.image_url || null).run();
+        if (!existing) {
+          const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
+          if (saved?.id) { await ensureVipFeedTable(env); await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run(); }
+          await notifyVipUsers(env, x);
+        }
         imported++;
       }
       return reply({ imported });
