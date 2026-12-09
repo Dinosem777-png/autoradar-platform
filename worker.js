@@ -56,7 +56,7 @@ async function ensureNotificationTable(env) {
 }
 async function notifyVipUsers(env, item) {
   await ensureNotificationTable(env);
-  const users = await env.DB.prepare("SELECT u.telegram_id FROM users u LEFT JOIN vip_notification_settings s ON s.telegram_id=u.telegram_id WHERE u.is_vip=1 AND u.vip_until>datetime('now') AND u.bot_started=1 AND COALESCE(s.enabled,1)=1").all();
+  const users = await env.DB.prepare("SELECT u.telegram_id FROM users u LEFT JOIN vip_notification_settings s ON s.telegram_id=u.telegram_id WHERE u.is_vip=1 AND datetime(u.vip_until)>datetime('now') AND u.bot_started=1 AND COALESCE(s.enabled,1)=1").all();
   const price = item.price ? new Intl.NumberFormat("ru-RU").format(item.price) + " ₽" : "Цена не указана";
   const message = "🚗 Новое объявление в AutoRadar!\n" + String(item.title || "Автомобиль").slice(0, 500) + "\n💰 " + price + (item.year ? "\n📅 " + item.year : "") + (item.region ? "\n📍 " + item.region : "") + "\n\nОткрыть объявление: " + item.url;
   for (const user of (users.results || [])) {
