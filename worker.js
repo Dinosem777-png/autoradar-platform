@@ -121,14 +121,23 @@ function parseTelegramPreview(html, username) {
     const postPath = String(marker[1] || "");
     const id = postPath.split("/").pop();
     if (!id) continue;
+
     const textMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-    const text = htmlText((textMatch || captionMatch || [,""])[1]);
+    const text = htmlText((textMatch || captionMatch || [, ""])[1]);
     if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
-    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\\d\s.,]{3,})/i) || text.match(/([\d][\\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
+
+    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
     const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : null;
-    const yearMatch = text.match(/\b(19[89]\\d|20[0-2]\\d)\b/);
-    const photo = chunk.match(/background-image:\s*url\\(['"]?([^'")]+)['"]?\\)/i);
+    const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
+
+    // Telegram preview photos are usually stored as CSS background-image;
+    // some post layouts expose the image through src/data-src instead.
+    const backgroundMatch = chunk.match(/background-image\s*:\s*url\(\s*(['"]?)(.*?)\1\s*\)/i);
+    const sourceMatch = chunk.match(/(?:src|data-src)=["'](https?:\/\/[^"']+)["']/i);
+    let imageUrl = backgroundMatch?.[2] || sourceMatch?.[1] || null;
+    if (imageUrl) imageUrl = imageUrl.replace(/&amp;/g, "&").replace(/&#38;/g, "&");
+
     found.push({
       source: "telegram:@" + username,
       external_id: username + "_" + id,
@@ -137,7 +146,7 @@ function parseTelegramPreview(html, username) {
       year: yearMatch ? Number(yearMatch[1]) : null,
       region: "",
       url: "https://t.me/" + username + "/" + id,
-      image_url: photo ? photo[1].replace(/&amp;/g, "&") : null
+      image_url: imageUrl
     });
   }
   return found.slice(-40);
