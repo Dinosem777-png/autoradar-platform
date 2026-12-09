@@ -34,7 +34,7 @@ async function telegram(env, method, body) {
 }
 async function ensureUser(env, u) {
   await env.DB.prepare(
-    "INSERT INTO users(telegram_id,first_name,username,bot_started) VALUES(?,?,?,1) ON CONFLICT(telegram_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username"
+    "INSERT INTO users(telegram_id,first_name,username) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username"
   ).bind(String(u.id), u.first_name || "", u.username || "").run();
   return env.DB.prepare("SELECT * FROM users WHERE telegram_id=?").bind(String(u.id)).first();
 }
