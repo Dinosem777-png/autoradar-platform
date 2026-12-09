@@ -302,14 +302,7 @@ async function init() {
       await updateNewListingsCount();
       window.setInterval(updateNewListingsCount, 60000);
     }
-    if (me.user.is_admin) {
-      $("#vipBtn").style.display = "none";
-      const adminButton = document.createElement("button");
-      adminButton.className = "ghost";
-      adminButton.textContent = "Админ-панель";
-      adminButton.onclick = showAdminPanel;
-      $("#profileBtn").insertAdjacentElement("afterend", adminButton);
-    }
+    if (me.user.is_admin) document.querySelector(".vip-prices")?.classList.add("admin-hidden");
   } catch (error) {
     initError = error.message || "Неизвестная ошибка";
     $("#usage").textContent = "Ошибка подключения";
@@ -347,25 +340,57 @@ saveButton.onclick = async () => {
   }
 };
 
-$("#vipBtn").onclick = async () => {
+async function buyVip(days) {
   try {
-    const data = await api("/api/vip/invoice", {});
-    if (data.url) tg?.openInvoice(data.url, status => {
-      if (status === "paid") init();
+    const data = await api("/api/vip/invoice", { days });
+    if (data.url) tg?.openInvoice(data.url, async status => {
+      if (status === "paid") { await init(); showProfile(); }
     });
-    else show("VIP", "<p>Счёт создан, откройте его в Telegram.</p>");
-  } catch (error) {
-    show("Покупка VIP", "<p>" + esc(error.message) + "</p>");
-  }
-};
+    else show("Premium", "<p>Счёт создан, откройте его в Telegram.</p>");
+  } catch (error) { show("Покупка Premium", "<p>" + esc(error.message) + "</p>"); }
+}
+$("#vip7Btn").onclick = () => buyVip(7);
+$("#vip30Btn").onclick = () => buyVip(30);
 
-$("#profileBtn").onclick = () => show("Профиль", me
-  ? `<p>Пользователь: ${esc(me.user.first_name || "Telegram")}</p>
-     <p>Статус: ${me.user.is_admin ? "Администратор" : (me.user.is_vip ? "VIP" : "Бесплатный")}</p>
-     <p>Поиски сегодня: ${me.usage.unlimited ? "Без ограничений" : me.usage.used + "/" + me.usage.limit}</p>`
-  : `<p>${esc(initError || "Данные профиля пока не загружены.")}</p>
-     <p>Telegram WebApp: ${tg ? "найден" : "не найден"}</p>
-     <p>initData: ${tg?.initData ? "получен" : "пустой"}</p>`);
+function showProfile() {
+  const referral = me?.referral || {};
+  const isPremium = !!(me?.user?.is_vip || me?.user?.is_admin);
+  let html = "";
+  if (me) {
+    html += "<p>Пользователь: " + esc(me.user.first_name || "Telegram") + "</p>";
+    html += "<p>Статус: <b>" + (me.user.is_admin ? "Администратор" : (me.user.is_vip ? "Premium" : "Бесплатный")) + "</b></p>";
+    html += "<p>Поиски сегодня: " + (me.usage.unlimited ? "Без ограничений" : me.usage.used + "/" + me.usage.limit) + "</p>";
+    if (me.user.vip_until && isPremium) html += "<p>Premium до: " + esc(new Date(me.user.vip_until).toLocaleString("ru-RU")) + "</p>";
+    html += "<div class='referral-box'><h3>🎁 Получи 1 день Premium бесплатно</h3><p>Пригласи 3 друзей по своей ссылке. Засчитываются новые пользователи, которые впервые запустили бота по ней.</p><b>Приглашено: " + Number(referral.count || 0) + "/3</b><div class='ref-progress'><span style='width:" + Math.min(100,Number(referral.count||0)/3*100) + "%'></span></div><button id='shareReferral' class='primary' type='button'>Пригласить друзей</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button></div>";
+    if (isPremium) html += "<div class='notification-box'><b>Уведомления о новых авто</b><p class='muted'>Получайте сообщения от бота, когда появляется новое объявление. Бот должен быть запущен в личном чате.</p><button id='toggleNotifications' class='ghost' type='button'>" + (me.notifications_enabled ? "🔔 Уведомления включены" : "🔕 Уведомления выключены") + "</button></div>";
+    if (me.user.is_admin) html += "<button id='openAdminPanel' class='primary' type='button'>⚙️ Админ-панель</button>";
+    if (!isPremium) html += "<p class='muted'>Premium открывает VIP-ленту и уведомления о новых автомобилях.</p>";
+  } else {
+    html = "<p>" + esc(initError || "Данные профиля пока не загружены.") + "</p><p>Telegram WebApp: " + (tg ? "найден" : "не найден") + "</p><p>initData: " + (tg?.initData ? "получен" : "пустой") + "</p>";
+  }
+  show("Профиль", html);
+  const share = $("#shareReferral");
+  if (share) share.onclick = () => {
+    const link = referral.link || "";
+    const shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Присоединяйся к AutoRadar — ищи автомобили вместе со мной!");
+    if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl); else window.open(shareUrl, "_blank");
+  };
+  const copy = $("#copyReferral");
+  if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(referral.link || ""); copy.textContent = "Ссылка скопирована ✓"; }
+    catch { copy.textContent = referral.link || "Не удалось скопировать"; }
+  };
+  const toggle = $("#toggleNotifications");
+  if (toggle) toggle.onclick = async () => {
+    try {
+      const result = await api("/api/notifications", { enabled: !me.notifications_enabled });
+      me.notifications_enabled = result.enabled;
+      showProfile();
+    } catch (error) { show("Уведомления", "<p>" + esc(error.message) + "</p>"); }
+  };
+  const admin = $("#openAdminPanel");
+  if (admin) admin.onclick = showAdminPanel;
+}
 
 $("#closeModal").onclick = closeModal;
 document.querySelectorAll("nav button").forEach(button => {
@@ -374,7 +399,7 @@ document.querySelectorAll("nav button").forEach(button => {
     button.classList.add("active");
     if (button.dataset.tab === "saved") loadSavedSearches();
     if (button.dataset.tab === "new") loadVipNewListings();
-    if (button.dataset.tab === "profile") $("#profileBtn").click();
+    if (button.dataset.tab === "profile") showProfile();
   };
 });
 
