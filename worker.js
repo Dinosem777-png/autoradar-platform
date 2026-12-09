@@ -330,12 +330,10 @@ async function handle(req, env) {
           if (draft) {
             const externalId = "user_" + String(u.id) + "_" + crypto.randomUUID();
             await env.DB.batch([
-              env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES('user',?,?,?,?,?,?,?,?)")
-                .bind(externalId, draft.title, draft.price, draft.year, draft.region, draft.contact_url, draft.image_url, normalizeListingTitle(draft.title)),
-              env.DB.prepare("UPDATE pending_user_listings SET status='paid' WHERE payload=? AND status='pending'").bind(payload),
+              env.DB.prepare("UPDATE pending_user_listings SET status='moderation' WHERE payload=? AND status='pending'").bind(payload),
               env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, payload)
             ]);
-            await telegram(env, "sendMessage", { chat_id: u.id, text: "✅ Ваше объявление оплачено и опубликовано в AutoRadar! Оно останется в базе без срока удаления." }).catch(() => {});
+            await telegram(env, "sendMessage", { chat_id: u.id, text: "⭐ Оплата получена! Ваше объявление отправлено на модерацию. После проверки администратором вы получите уведомление о решении." }).catch(() => {});
           }
         } else {
           const days = Number(payload.split(":")[1]);
@@ -450,7 +448,7 @@ async function handle(req, env) {
     const region = String(body.region || "").trim().slice(0,100);
     const contactUrl = String(body.contact_url || "").trim().slice(0,300);
     const imageUrl = String(body.image_url || "").trim().slice(0,500);
-    if (!make || !model || !Number.isSafeInteger(price) || price < 1 || price > 1000000000 || !/^https:\/\//i.test(contactUrl)) return reply({ error: "Укажите марку, модель, корректную цену и ссылку для связи (https://t.me/...)." }, 400);
+    if (!make || !model || !Number.isSafeInteger(price) || price < 1 || price > 1000000000 || !contactUrl || contactUrl.length > 300 || !/^https:\/\//i.test(contactUrl)) return reply({ error: "Обязательно укажите марку, модель, цену и контактную ссылку https:// (например, Telegram)." }, 400);
     if (year && (year < 1950 || year > 2027)) return reply({ error: "Проверьте год выпуска." }, 400);
     if (imageUrl && !/^https:\/\//i.test(imageUrl)) return reply({ error: "Ссылка на фото должна начинаться с https://." }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS pending_user_listings (payload TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,title TEXT NOT NULL,price INTEGER NOT NULL,year INTEGER,region TEXT,contact_url TEXT NOT NULL,image_url TEXT,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
@@ -533,6 +531,34 @@ async function handle(req, env) {
       const result = await telegram(env,"setWebhook",body);
       return reply({ok:!!result});
     }
+    if (path === "/api/admin/user-listings" && req.method === "GET") {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS pending_user_listings (payload TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,title TEXT NOT NULL,price INTEGER NOT NULL,year INTEGER,region TEXT,contact_url TEXT NOT NULL,image_url TEXT,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+      const result = await env.DB.prepare("SELECT p.*,u.first_name FROM pending_user_listings p LEFT JOIN users u ON u.telegram_id=p.telegram_id WHERE p.status='moderation' ORDER BY p.created_at ASC LIMIT 100").all();
+      return reply({ items: result.results || [] });
+    }
+    if (path.startsWith("/api/admin/user-listings/") && req.method === "POST") {
+      const payload = decodeURIComponent(path.split("/").pop());
+      const body = await req.json().catch(() => ({}));
+      const action = body.action;
+      if (!["approve","reject"].includes(action)) return reply({error:"Неизвестное действие."},400);
+      const draft = await env.DB.prepare("SELECT * FROM pending_user_listings WHERE payload=? AND status='moderation'").bind(payload).first();
+      if (!draft) return reply({error:"Объявление уже обработано или не найдено."},404);
+      if (action === "approve") {
+        const externalId = "user_" + draft.telegram_id + "_" + crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES('user',?,?,?,?,?,?,?,?)")
+          .bind(externalId,draft.title,draft.price,draft.year,draft.region,draft.contact_url,draft.image_url,normalizeListingTitle(draft.title)).run();
+        await env.DB.prepare("UPDATE pending_user_listings SET status='approved' WHERE payload=? AND status='moderation'").bind(payload).run();
+        await ensureVipFeedTable(env);
+        const saved = await env.DB.prepare("SELECT id FROM listings WHERE source='user' AND external_id=?").bind(externalId).first();
+        if (saved?.id) await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run();
+        await telegram(env,"sendMessage",{chat_id:draft.telegram_id,text:"✅ Ваше объявление прошло модерацию и опубликовано в AutoRadar! Оно останется в базе без срока удаления."}).catch(()=>{});
+      } else {
+        await env.DB.prepare("UPDATE pending_user_listings SET status='rejected' WHERE payload=? AND status='moderation'").bind(payload).run();
+        await telegram(env,"sendMessage",{chat_id:draft.telegram_id,text:"❌ Ваше объявление не прошло модерацию и не опубликовано в AutoRadar. Оплата за публикацию не возвращается автоматически. Если считаете это ошибкой, свяжитесь с администратором."}).catch(()=>{});
+      }
+      return reply({ok:true,status:action==="approve"?"approved":"rejected"});
+    }
+
     if (path === "/api/admin/stats") {
       const [a, b, c] = await Promise.all([
         env.DB.prepare("SELECT COUNT(*) n FROM users").first(),
