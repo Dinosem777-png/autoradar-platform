@@ -1,0 +1,12 @@
+name = "autoradar-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+[vars]
+VIP_PRICE_STARS = "500"
+FREE_DAILY_LIMIT = "3"
+VIP_DAILY_LIMIT = "50"
+[[d1_databases]]
+binding = "DB"
+database_name = "autoradar"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
