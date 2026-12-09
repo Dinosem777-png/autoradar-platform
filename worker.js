@@ -1,3 +1,4 @@
+// Auto-deploy verification: managed from GitHub Actions.
 const ORIGIN = "https://dinosem777-png.github.io";
 const headers = {
   "Content-Type": "application/json",
