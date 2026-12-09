@@ -65,8 +65,8 @@ function parseTelegramPreview(html, username) {
     const captionMatch = chunk.match(/<div class="tgme_widget_message_caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
     const text = htmlText((textMatch || captionMatch || [,""])[1]);
     if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
-    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s]{3,})/i) || text.match(/([\d][\d\s]{3,})\s*(?:₽|руб\.?)/i);
-    const price = priceMatch ? Number(priceMatch[1].replace(/\s/g, "")) : null;
+    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
+    const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : null;
     const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
     const photo = chunk.match(/background-image:\s*url\(['"]?([^'")]+)['"]?\)/i);
     found.push({
@@ -98,14 +98,14 @@ async function ingestTelegramMessage(env, message, kind) {
   const raw = message.text || message.caption || "";
   const text = String(raw).replace(/\s+/g, " ").trim();
   if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) return;
-  const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s]{3,})/i) || text.match(/([\d][\d\s]{3,})\s*(?:₽|руб\.?)/i);
+  const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
   const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
   const photo = message.photo?.slice(-1)[0];
   const link = username ? "https://t.me/" + username + "/" + message.message_id : "https://t.me/c/" + String(chat.id).replace(/^-100/, "") + "/" + message.message_id;
   await saveTelegramListing(env, {
     source: source.name, external_id: String(chat.id) + "_" + message.message_id,
     title: text.slice(0, 500),
-    price: priceMatch ? Number(priceMatch[1].replace(/\s/g, "")) || null : null,
+    price: priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) || null : null,
     year: yearMatch ? Number(yearMatch[1]) : null, region: "", url: link,
     image_url: photo?.file_id ? null : null
   });
