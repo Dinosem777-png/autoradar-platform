@@ -54,12 +54,12 @@ function renderListings(items) {
   $("#listings").innerHTML = items.length
     ? items.map(item => `
       <article class="car">
-        <div class="photo">🚘</div>
-        <div>
+        <div class="photo">${item.image_url ? '<img src="' + esc(safeUrl(item.image_url)) + '" alt="Фото объявления" loading="lazy" onerror="this.parentElement.textContent=\'🚘\'">' : '🚘'}</div>
+        <div class="car-info">
           <h3>${esc(item.title)}</h3>
           <div class="price">${money(item.price)}</div>
-          <p>${esc(item.year || "")} · ${esc(item.region || "")}</p>
-          <p>${esc(item.source || "Источник")} · <a target="_blank" rel="noopener" href="${safeUrl(item.url)}">Открыть</a></p>
+          <p>${esc(item.year || "Год не указан")} · ${esc(item.region || "Регион не указан")}</p>
+          <p>${esc(item.source || "Источник")} · <a target="_blank" rel="noopener" href="${safeUrl(item.url)}">Открыть объявление</a></p>
         </div>
       </article>`).join("")
     : '<div class="empty">Ничего не найдено. Попробуйте изменить фильтры.</div>';
