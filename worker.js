@@ -121,6 +121,47 @@ function htmlText(value) {
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/\s+/g, " ").trim();
 }
+
+const CAR_BRANDS = [
+  ["Mercedes-Benz", /\b(mercedes|mercedes[- ]?benz|мерседес|мерс)\b/i],
+  ["Volkswagen", /\b(volkswagen|vw|фольксваген|фольц)\b/i],
+  ["BMW", /\bbmw\b|бмв/i], ["Audi", /\baudi\b|ауди/i],
+  ["Toyota", /\btoyota\b|тойота/i], ["Lexus", /\blexus\b|лексус/i],
+  ["Hyundai", /\bhyundai\b|хендай|хундай/i], ["Kia", /\bkia\b|киа/i],
+  ["Nissan", /\bnissan\b|ниссан/i], ["Renault", /\brenault\b|рено/i],
+  ["Skoda", /\bskoda\b|шкода/i], ["Ford", /\bford\b|форд/i],
+  ["Chevrolet", /\bchevrolet\b|шевроле/i], ["Opel", /\bopel\b|опель/i],
+  ["Mazda", /\bmazda\b|мазда/i], ["Honda", /\bhonda\b|хонда/i],
+  ["Mitsubishi", /\bmitsubishi\b|митсубиси/i], ["Subaru", /\bsubaru\b|субару/i],
+  ["Peugeot", /\bpeugeot\b|пежо/i], ["Citroen", /\bcitroen\b|ситроен/i],
+  ["Volvo", /\bvolvo\b|вольво/i], ["Land Rover", /\bland\s?rover\b|лендровер/i],
+  ["Porsche", /\bporsche\b|порше/i], ["Jeep", /\bjeep\b|джип/i],
+  ["Suzuki", /\bsuzuki\b|сузуки/i], ["Daewoo", /\bdaewoo\b|дэу/i],
+  ["Lada", /\blada\b|лада|ваз\b|жигули/i], ["ГАЗ", /\bгазель\b|\bгаз\b/i],
+  ["УАЗ", /\bуаз\b|uaz/i], ["ЗАЗ", /\bзаз\b|zaz/i],
+  ["Chery", /\bchery\b|чери/i], ["Geely", /\bgeely\b|джили/i],
+  ["Haval", /\bhaval\b|хавал/i], ["Changan", /\bchangan\b|чанган/i],
+  ["Great Wall", /\bgreat\s?wall\b|грейтуолл/i], ["Lifan", /\blifan\b|лифан/i],
+  ["BYD", /\bbyd\b/i], ["Exeed", /\bexeed\b|эксид/i],
+  ["Москвич", /москвич/i], ["ИЖ", /\bиж\b/i]
+];
+function extractCarListing(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  const brand = CAR_BRANDS.find(([, re]) => re.test(text));
+  if (!brand) return null;
+  const priceMatch = text.match(/(?:цена|стоимость|за|от)[^\d]{0,18}(\d[\d\s.,]{3,})/i)
+    || text.match(/(\d[\d\s.,]{3,})\s*(?:₽|руб(?:лей|ля)?\.?)/i)
+    || text.match(/\b(\d{5,9})\b/);
+  const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : 0;
+  if (!Number.isSafeInteger(price) || price < 10000 || price > 1000000000) return null;
+  const year = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
+  const saleSignal = /\b(продам|прода[её]тся|продаю|на продажу|срочно|торг|обмен|купить|продается авто)\b/i.test(text);
+  const detailSignal = !!year || /\b(пробег|км|двигател|коробк|акпп|мкпп|кузов|седан|хэтчбек|универсал|внедорожник|кроссовер|автомат|механика)\b/i.test(text);
+  if (!saleSignal && !detailSignal) return null;
+  return { make: brand[0], price, year: year ? Number(year[1]) : null };
+}
+function isValidCarListing(value) { return !!extractCarListing(value); }
+
 function parseTelegramPreview(html, username) {
   const source = String(html || "");
   const markers = [...source.matchAll(/data-post=["']([^"']+)["']/gi)];
@@ -135,11 +176,10 @@ function parseTelegramPreview(html, username) {
     const textMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const text = htmlText((textMatch || captionMatch || [, ""])[1]);
-    if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
-
-    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
-    const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : null;
-    const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
+    const parsed = extractCarListing(text);
+    if (!parsed) continue;
+    const price = parsed.price;
+    const yearMatch = parsed.year ? [String(parsed.year)] : null;
 
     // Telegram preview photos are usually stored as CSS background-image;
     // some post layouts expose the image through src/data-src instead.
@@ -152,8 +192,8 @@ function parseTelegramPreview(html, username) {
       source: "telegram:@" + username,
       external_id: username + "_" + id,
       title: text.slice(0, 500),
-      price: price && price > 10000 && price < 1000000000 ? price : null,
-      year: yearMatch ? Number(yearMatch[1]) : null,
+      price,
+      year: yearMatch ? Number(yearMatch[0]) : null,
       region: "",
       url: "https://t.me/" + username + "/" + id,
       image_url: imageUrl
@@ -257,6 +297,8 @@ async function ingestTelegramMessage(env, message, kind) {
   if (!source) return;
   const raw = message.text || message.caption || "";
   const text = String(raw).replace(/\s+/g, " ").trim();
+  const parsed = extractCarListing(text);
+  if (!parsed) return;
   if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) return;
   const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
   const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
@@ -291,9 +333,7 @@ async function collectTelegramChannels(env) {
 }
 
 
-function isCarPost(text) {
-  return /(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text);
-}
+function isCarPost(text) { return isValidCarListing(text); }
 async function collectVkGroups(env) {
   await ensureSourcesTable(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='vk_group' AND enabled=1 ORDER BY id LIMIT 30").all();
@@ -318,7 +358,7 @@ async function collectVkGroups(env) {
           if (photo) break;
         }
         await saveTelegramListing(env, { source: row.name, external_id: String(post.owner_id)+"_"+String(post.id), title: body.slice(0,500),
-          price: priceMatch ? Number(priceMatch[1].replace(/\D/g,"")) || null : null, year: yearMatch ? Number(yearMatch[1]) : null,
+          price: parsed.price, year: parsed.year,
           region:"", url:"https://vk.com/wall"+post.owner_id+"_"+post.id, image_url:photo });
       }
       await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
@@ -488,7 +528,7 @@ async function handle(req, env) {
     if (body.priceMax !== undefined && body.priceMax !== "") { sql += " AND price<=?"; args.push(Number(body.priceMax)); }
     sql += " ORDER BY created_at DESC LIMIT 50";
     const result = await env.DB.prepare(sql).bind(...args).all();
-    return reply({ items: result.results || [] });
+    return reply({ items: (result.results || []).filter(x => isValidCarListing(x.title)) });
   }
 
   if (path === "/api/saved-searches" && req.method === "GET") {
@@ -640,7 +680,7 @@ async function handle(req, env) {
       if (!Array.isArray(b.items) || b.items.length > 200) return reply({ error: "Передайте до 200 объявлений" }, 400);
       let imported = 0, duplicates = 0;
       for (const x of b.items) {
-        if (!x.source || !x.external_id || !x.title || !x.url) continue;
+        if (!x.source || !x.external_id || !x.title || !x.url || !isValidCarListing(x.title)) continue;
         await ensureListingDedupe(env);
         const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
         if (!existing && await findDuplicateListing(env, x)) { duplicates++; continue; }
