@@ -197,6 +197,17 @@ async function showAdminPanel() {
           <button id="setupTelegramWebhook" class="ghost compact-webhook" type="button">Подключить приём сообщений</button>
         </div>
       </details>
+      <details class="admin-section" open>
+        <summary>🔵 Сообщества ВКонтакте <span>Автоматический сбор объявлений</span></summary>
+        <div class="admin-section-body">
+          <p class="muted compact-note">Добавляй открытые сообщества по короткой ссылке, например vk.com/auto_lugansk. Проверка новых публикаций выполняется вместе с плановым сбором источников.</p>
+          <form id="vkSourceForm" class="compact-form">
+            <input name="username" required placeholder="https://vk.com/название_сообщества">
+            <button class="primary" type="submit">＋ Добавить группу VK</button>
+          </form>
+          <div id="vkSources" class="cards compact-cards"></div>
+        </div>
+      </details>
       <details class="admin-section">
         <summary>➕ Добавить объявление вручную <span>Форма добавления</span></summary>
         <div class="admin-section-body">
@@ -221,7 +232,7 @@ async function showAdminPanel() {
       const box = $("#telegramSources");
       try {
         const data = await api("/api/admin/sources");
-        const items = data.items || [];
+        const items = (data.items || []).filter(item => item.kind.startsWith("telegram_"));
         box.innerHTML = items.length ? items.map(item => `
           <article class="car"><div style="width:100%">
             <h3>${esc(item.name)} <span class="badge">${item.kind === "telegram_group" ? "Группа" : "Канал"}</span></h3>
@@ -243,6 +254,39 @@ async function showAdminPanel() {
         box.innerHTML = '<div class="empty">' + esc(error.message) + '</div>';
       }
     }
+    async function refreshVkSources() {
+      const box = $("#vkSources");
+      try {
+        const data = await api("/api/admin/sources");
+        const items = (data.items || []).filter(item => item.kind === "vk_group");
+        box.innerHTML = items.length ? items.map(item => `
+          <article class="car"><div style="width:100%">
+            <h3>${esc(item.name)} <span class="badge">ВКонтакте</span></h3>
+            <p>${item.enabled ? "Включено" : "Отключено"} · ${item.last_run ? "Проверка: " + esc(item.last_run) : "Ещё не проверялось"}</p>
+            ${item.last_error ? '<p style="color:#ff9b9b">Ошибка: ' + esc(item.last_error) + '</p>' : ''}
+            <button class="ghost vk-toggle" data-id="${Number(item.id)}" type="button">${item.enabled ? "Отключить" : "Включить"}</button>
+            <button class="ghost vk-delete" data-id="${Number(item.id)}" type="button">Удалить</button>
+          </div></article>`).join("") : '<div class="empty">Группы ВКонтакте пока не добавлены.</div>';
+        box.querySelectorAll(".vk-toggle").forEach(button => button.onclick = async () => {
+          await api("/api/admin/sources/" + Number(button.dataset.id) + "/toggle", {});
+          await refreshVkSources();
+        });
+        box.querySelectorAll(".vk-delete").forEach(button => button.onclick = async () => {
+          if (!confirm("Удалить это сообщество?")) return;
+          await api("/api/admin/sources/" + Number(button.dataset.id) + "/delete", {});
+          await refreshVkSources();
+        });
+      } catch(error) { box.innerHTML = '<div class="empty">' + esc(error.message) + '</div>'; }
+    }
+    $("#vkSourceForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = Object.fromEntries(new FormData(event.currentTarget));
+      try {
+        const result = await api("/api/admin/sources", { kind:"vk", username:form.username });
+        await refreshVkSources();
+        show("Сообщество добавлено", "<p>" + esc(result.notice || "Источник сохранён.") + "</p>");
+      } catch(error) { show("Не удалось добавить VK", "<p>" + esc(error.message) + "</p>"); }
+    });
     $("#telegramSourceForm").addEventListener("submit", async event => {
       event.preventDefault();
       const form = Object.fromEntries(new FormData(event.currentTarget));
@@ -263,6 +307,7 @@ async function showAdminPanel() {
       }
     };
     await refreshTelegramSources();
+    await refreshVkSources();
     $("#adminListingForm").addEventListener("submit", async event => {
       event.preventDefault();
       const form = Object.fromEntries(new FormData(event.currentTarget));
