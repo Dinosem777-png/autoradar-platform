@@ -108,8 +108,8 @@ async function loadVipNewListings() {
     const items = data.items || [];
     const badge = $("#newCount");
     if (badge) {
-      badge.textContent = items.length > 99 ? "99+" : String(items.length);
-      badge.hidden = items.length === 0;
+      badge.textContent = "0";
+      badge.hidden = true;
     }
     if (!items.length) {
       show("🚨 Новые объявления", '<p class="empty">Пока новых объявлений нет. Как только в подключённых каналах появится подходящая машина, она отобразится здесь.</p>');
