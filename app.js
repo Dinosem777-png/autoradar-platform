@@ -118,39 +118,45 @@ async function loadSavedSearches() {
 async function showAdminPanel() {
   try {
     const stats = await api("/api/admin/stats");
-    show("Панель администратора", `
-      <div class="admin-stats">
-        <p><b>Пользователей:</b> ${Number(stats.users || 0)}</p>
-        <p><b>Объявлений в базе:</b> ${Number(stats.listings || 0)}</p>
-        <p><b>Оплаченных VIP:</b> ${Number(stats.paid || 0)}</p>
+    show("Админ-панель", `
+      <div class="admin-stats compact-stats">
+        <div><b>${Number(stats.users || 0)}</b><small>Пользователей</small></div>
+        <div><b>${Number(stats.listings || 0)}</b><small>Объявлений</small></div>
+        <div><b>${Number(stats.paid || 0)}</b><small>VIP</small></div>
       </div>
-      <hr>
-      <h3>Telegram-источники</h3>
-      <p class="muted">Публичные каналы собираются автоматически каждые 10 минут. Для групп добавьте бота в группу и разрешите ему читать сообщения.</p>
-      <form id="telegramSourceForm">
-        <label>Тип источника
-          <select name="kind"><option value="channel">Открытый канал</option><option value="group">Группа (бот должен быть участником)</option></select>
-        </label>
-        <label>Ссылка или @username<input name="username" required placeholder="@auto_sale или https://t.me/auto_sale"></label>
-        <button class="primary" type="submit">Добавить Telegram-источник</button>
-      </form>
-      <div id="telegramSources" class="cards" style="margin-top:12px"></div>
-      <button id="setupTelegramWebhook" class="ghost" type="button" style="margin-top:12px;width:100%">Подключить приём сообщений Telegram</button>
-      <hr>
-      <h3>Добавить объявление вручную</h3>
-      <form id="adminListingForm">
-        <label>Источник (например, VK или Avito)<input name="source" required placeholder="VK"></label>
-        <label>ID объявления в источнике<input name="external_id" required placeholder="post_12345"></label>
-        <label>Название автомобиля<input name="title" required placeholder="BMW X5 2018"></label>
-        <label>Ссылка на объявление<input name="url" type="url" required placeholder="https://..."></label>
-        <label>Цена, ₽<input name="price" type="number" min="0" placeholder="2500000"></label>
-        <label>Год выпуска<input name="year" type="number" min="1950" max="2027" placeholder="2018"></label>
-        <label>Регион<input name="region" placeholder="Москва"></label>
-        <label>Ссылка на фото<input name="image_url" type="url" placeholder="https://..."></label>
-        <button class="primary" type="submit">Добавить в базу</button>
-      </form>
-      <p class="muted">Объявление появится в результатах поиска. Автоматический сбор с площадок подключается отдельно и требует разрешённого источника данных.</p>
-    `);
+      <details class="admin-section" open>
+        <summary>📡 Telegram-источники <span>Добавить каналы и группы</span></summary>
+        <div class="admin-section-body">
+          <p class="muted compact-note">Каналы проверяются каждые 10 минут. Для групп добавьте бота и разрешите ему читать сообщения.</p>
+          <form id="telegramSourceForm" class="compact-form">
+            <select name="kind" aria-label="Тип источника"><option value="channel">Открытый канал</option><option value="group">Группа</option></select>
+            <input name="username" required placeholder="@имя_канала или ссылка">
+            <button class="primary" type="submit">＋ Добавить источник</button>
+          </form>
+          <div id="telegramSources" class="cards compact-cards"></div>
+          <button id="setupTelegramWebhook" class="ghost compact-webhook" type="button">Подключить приём сообщений</button>
+        </div>
+      </details>
+      <details class="admin-section">
+        <summary>➕ Добавить объявление вручную <span>Форма добавления</span></summary>
+        <div class="admin-section-body">
+          <form id="adminListingForm" class="compact-form">
+            <input name="source" required placeholder="Источник: VK, Avito">
+            <input name="external_id" required placeholder="ID объявления">
+            <input name="title" required placeholder="Марка и модель, например BMW X5 2018">
+            <input name="url" type="url" required placeholder="Ссылка на объявление">
+            <div class="compact-pair">
+              <input name="price" type="number" min="0" placeholder="Цена, ₽">
+              <input name="year" type="number" min="1950" max="2027" placeholder="Год">
+            </div>
+            <input name="region" placeholder="Регион">
+            <input name="image_url" type="url" placeholder="Ссылка на фото (необязательно)">
+            <button class="primary" type="submit">Добавить в базу</button>
+          </form>
+          <p class="muted compact-note">Объявление сразу появится в поиске.</p>
+        </div>
+      </details>
+    `);;
     async function refreshTelegramSources() {
       const box = $("#telegramSources");
       try {
