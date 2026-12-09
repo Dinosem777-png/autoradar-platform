@@ -206,7 +206,7 @@ const CAR_MODEL_ALIASES = [
 function extractCarListing(value) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
   const brand = CAR_BRANDS.find(([, re]) => re.test(text));
-  const model = CAR_MODEL_ALIASES.find(([, re]) => re.test(text));
+  const model = brand ? null : CAR_MODEL_ALIASES.find(([, re]) => re.test(text));
   if (!brand && !model) return null;
   const pricePatterns = [
     /(?:цена|стоимость|за|от)\s*[:\-]?\s*(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})/i,
@@ -299,9 +299,12 @@ async function findDuplicateListing(env, item) {
   if (!key) return null;
   const exact = await env.DB.prepare("SELECT id,url FROM listings WHERE dedupe_key=? LIMIT 1").bind(key).first();
   if (exact) return exact;
+  const price = Number(item.price);
+  const minPrice = Math.floor(price * 0.97);
+  const maxPrice = Math.ceil(price * 1.03);
   const candidates = await env.DB.prepare(
-    "SELECT id,url,title,price,year FROM listings WHERE created_at>=datetime('now','-120 days') ORDER BY id DESC LIMIT 500"
-  ).all();
+    "SELECT id,url,title,price,year FROM listings WHERE created_at>=datetime('now','-120 days') AND price BETWEEN ? AND ? AND (year IS NULL OR ? IS NULL OR year=?) ORDER BY id DESC LIMIT 150"
+  ).bind(minPrice, maxPrice, item.year ?? null, item.year ?? null).all();
   for (const candidate of candidates.results || []) {
     const similarity = listingSimilarity(item.title, candidate.title);
     if (similarity < (item.price && candidate.price ? 0.78 : 0.91)) continue;
@@ -319,8 +322,6 @@ async function ensureVipReadTable(env) {
 }
 
 async function saveTelegramListing(env, item) {
-  await ensureVipFeedTable(env);
-  await ensureListingDedupe(env);
   const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
   if (!existing) {
     const duplicate = await findDuplicateListing(env, item);
@@ -361,6 +362,8 @@ async function ingestTelegramMessage(env, message, kind) {
   const text = String(raw).replace(/\s+/g, " ").trim();
   const parsed = extractCarListing(text);
   if (!parsed) return;
+  await ensureVipFeedTable(env);
+  await ensureListingDedupe(env);
   const photo = message.photo?.slice(-1)[0];
   const link = username ? "https://t.me/" + username + "/" + message.message_id : "https://t.me/c/" + String(chat.id).replace(/^-100/, "") + "/" + message.message_id;
   await saveTelegramListing(env, {
@@ -373,26 +376,34 @@ async function ingestTelegramMessage(env, message, kind) {
 }
 async function collectTelegramChannels(env) {
   await ensureSourcesTable(env);
+  await ensureVipFeedTable(env);
+  await ensureListingDedupe(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='telegram_channel' AND enabled=1 ORDER BY id LIMIT 20").all();
-  for (const row of rows.results || []) {
-    let username = "";
-    try { username = String(JSON.parse(row.config_json || "{}").username || "").replace(/^@/, ""); } catch {}
-    if (!username) continue;
-    try {
-      const response = await fetch("https://t.me/s/" + encodeURIComponent(username), { headers: { "User-Agent": "Mozilla/5.0 AutoRadarBot/1.0" } });
-      if (!response.ok) throw new Error("Telegram вернул HTTP " + response.status);
-      const html = await response.text();
-      const items = parseTelegramPreview(html, username);
-      for (const item of items) await saveTelegramListing(env, item);
-      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
-    } catch (e) {
-      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=? WHERE id=?").bind(String(e.message || e).slice(0, 300), row.id).run();
-    }
+  const sources = rows.results || [];
+  // Проверяем до четырёх каналов одновременно, чтобы не ждать медленный источник.
+  for (let offset = 0; offset < sources.length; offset += 4) {
+    const batch = sources.slice(offset, offset + 4);
+    await Promise.all(batch.map(async row => {
+      let username = "";
+      try { username = String(JSON.parse(row.config_json || "{}").username || "").replace(/^@/, ""); } catch {}
+      if (!username) return;
+      try {
+        const response = await fetch("https://t.me/s/" + encodeURIComponent(username), {
+          headers: { "User-Agent": "Mozilla/5.0 AutoRadarBot/1.0" },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error("Telegram вернул HTTP " + response.status);
+        const html = await response.text();
+        const items = parseTelegramPreview(html, username);
+        // Новые посты обрабатываем параллельно; дубликаты отсекаются до сохранения.
+        await Promise.all(items.map(item => saveTelegramListing(env, item)));
+        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
+      } catch (e) {
+        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=? WHERE id=?").bind(String(e.message || e).slice(0, 300), row.id).run();
+      }
+    }));
   }
 }
-
-
-function isCarPost(text) { return isValidCarListing(text); }
 async function collectVkGroups(env) {
   await ensureSourcesTable(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='vk_group' AND enabled=1 ORDER BY id LIMIT 30").all();
