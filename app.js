@@ -71,6 +71,30 @@ async function runSearch(filters) {
   renderListings(data.items || []);
 }
 
+async function loadVipNewListings() {
+  try {
+    const data = await api("/api/vip/new-listings");
+    const items = data.items || [];
+    if (!items.length) {
+      show("🚨 Новые объявления", '<p class="empty">Пока новых объявлений нет. Как только в подключённых каналах появится подходящая машина, она отобразится здесь.</p>');
+      return;
+    }
+    show("🚨 Внимание! Новые объявления", items.map(item => `
+      <article class="car">
+        <div class="photo">${item.image_url ? '<img src="' + esc(safeUrl(item.image_url)) + '" alt="Фото автомобиля">' : '🚘'}</div>
+        <div>
+          <h3>${esc(item.title)}</h3>
+          <div class="price">${money(item.price)}</div>
+          <p>${esc(item.year || "")} · ${esc(item.region || "")}</p>
+          <p>${esc(item.source || "Telegram")} · ${esc(item.detected_at || "")}</p>
+          <p><a target="_blank" rel="noopener" href="${safeUrl(item.url)}">Открыть объявление</a></p>
+        </div>
+      </article>`).join(""));
+  } catch (error) {
+    show("Новые объявления", "<p>" + esc(error.message) + "</p>");
+  }
+}
+
 async function loadSavedSearches() {
   const data = await api("/api/saved-searches");
   const items = data.items || [];
@@ -237,6 +261,10 @@ async function init() {
     $("#usage").textContent = me.usage.unlimited
       ? "Безлимит"
       : me.usage.used + "/" + me.usage.limit + " сегодня";
+    if (me.user.is_vip || me.user.is_admin) {
+      const newTab = document.querySelector('[data-tab="new"]');
+      if (newTab) newTab.style.display = "inline-flex";
+    }
     if (me.user.is_admin) {
       $("#vipBtn").style.display = "none";
       const adminButton = document.createElement("button");
@@ -308,6 +336,7 @@ document.querySelectorAll("nav button").forEach(button => {
     document.querySelectorAll("nav button").forEach(item => item.classList.remove("active"));
     button.classList.add("active");
     if (button.dataset.tab === "saved") loadSavedSearches();
+    if (button.dataset.tab === "new") loadVipNewListings();
     if (button.dataset.tab === "profile") $("#profileBtn").click();
   };
 });
