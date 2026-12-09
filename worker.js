@@ -130,11 +130,11 @@ async function ensureVipFeedTable(env) {
 
 function normalizeListingTitle(value) {
   return String(value || "").toLowerCase()
-    .replace(/https?:\\/\\/\\S+/g, " ")
-    .replace(/\\+?\\d[\\d()\\s-]{7,}\\d/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\+?\d[\d()\s-]{7,}\d/g, " ")
     .replace(/[^a-zа-яё0-9]+/gi, " ")
-    .replace(/\\b(продам|продается|продаётся|срочно|торг|обмен|цена|руб|рублей|собственник|владелец|звонить|писать|whatsapp|telegram|телефон|авто|автомобиль)\\b/gi, " ")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\b(продам|продается|продаётся|срочно|торг|обмен|цена|руб|рублей|собственник|владелец|звонить|писать|whatsapp|telegram|телефон|авто|автомобиль)\b/gi, " ")
+    .replace(/\s+/g, " ").trim();
 }
 function listingSimilarity(a, b) {
   const aa = new Set(normalizeListingTitle(a).split(" ").filter(x => x.length > 1));
