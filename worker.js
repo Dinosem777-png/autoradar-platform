@@ -324,17 +324,32 @@ async function handle(req, env) {
       const payment = await env.DB.prepare("SELECT * FROM payments WHERE payload=? AND telegram_id=? AND status='pending'")
         .bind(p.invoice_payload, String(u.id)).first();
       if (payment && Number(payment.stars) === Number(p.total_amount)) {
-        const days = Number(String(p.invoice_payload || "").split(":")[1]);
-        const expected = days === 7 ? 300 : (days === 30 ? 600 : 0);
-        if (expected && expected === Number(payment.stars)) {
-          const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(String(u.id)).first();
-          const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
-          const until = new Date(base + days * 86400000).toISOString();
-          await env.DB.batch([
-            env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, p.invoice_payload),
-            env.DB.prepare("UPDATE users SET vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
-          ]);
-          await telegram(env, "sendMessage", { chat_id: u.id, text: "⭐ AutoRadar VIP активирован на " + days + " дней! Уведомления о новых авто включены." }).catch(() => {});
+        const payload = String(p.invoice_payload || "");
+        if (payload.startsWith("autoradar-listing:") && Number(payment.stars) === 100) {
+          const draft = await env.DB.prepare("SELECT * FROM pending_user_listings WHERE payload=? AND telegram_id=? AND status='pending'").bind(payload, String(u.id)).first();
+          if (draft) {
+            const externalId = "user_" + String(u.id) + "_" + crypto.randomUUID();
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES('user',?,?,?,?,?,?,?,?)")
+                .bind(externalId, draft.title, draft.price, draft.year, draft.region, draft.contact_url, draft.image_url, normalizeListingTitle(draft.title)),
+              env.DB.prepare("UPDATE pending_user_listings SET status='paid' WHERE payload=? AND status='pending'").bind(payload),
+              env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, payload)
+            ]);
+            await telegram(env, "sendMessage", { chat_id: u.id, text: "✅ Ваше объявление оплачено и опубликовано в AutoRadar! Оно останется в базе без срока удаления." }).catch(() => {});
+          }
+        } else {
+          const days = Number(payload.split(":")[1]);
+          const expected = days === 7 ? 300 : (days === 30 ? 600 : 0);
+          if (expected && expected === Number(payment.stars)) {
+            const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(String(u.id)).first();
+            const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
+            const until = new Date(base + days * 86400000).toISOString();
+            await env.DB.batch([
+              env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, payload),
+              env.DB.prepare("UPDATE users SET vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
+            ]);
+            await telegram(env, "sendMessage", { chat_id: u.id, text: "⭐ AutoRadar VIP активирован на " + days + " дней! Уведомления о новых авто включены." }).catch(() => {});
+          }
         }
       }
     }
@@ -403,11 +418,8 @@ async function handle(req, env) {
     let sql = "SELECT id,source,title,price,year,region,url,image_url,created_at FROM listings WHERE 1=1", args = [];
     if (!vip && !isAdmin) sql += " AND source NOT LIKE 'telegram:%'";
     if (body.make) { sql += " AND title LIKE ?"; args.push("%" + String(body.make).trim() + "%"); }
-    if (body.model) { sql += " AND title LIKE ?"; args.push("%" + String(body.model).trim() + "%"); }
-    if (body.region) { sql += " AND region LIKE ?"; args.push("%" + body.region + "%"); }
     if (body.priceMin !== undefined && body.priceMin !== "") { sql += " AND price>=?"; args.push(Number(body.priceMin)); }
     if (body.priceMax !== undefined && body.priceMax !== "") { sql += " AND price<=?"; args.push(Number(body.priceMax)); }
-    if (body.yearMin !== undefined && body.yearMin !== "") { sql += " AND year>=?"; args.push(Number(body.yearMin)); }
     sql += " ORDER BY created_at DESC LIMIT 50";
     const result = await env.DB.prepare(sql).bind(...args).all();
     return reply({ items: result.results || [] });
@@ -429,6 +441,32 @@ async function handle(req, env) {
     await env.DB.prepare("DELETE FROM saved_searches WHERE id=? AND telegram_id=?").bind(id, uid).run();
     return reply({ ok: true });
   }
+  if (path === "/api/listings/invoice" && req.method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const make = String(body.make || "").trim().slice(0,60);
+    const model = String(body.model || "").trim().slice(0,80);
+    const price = Number(body.price);
+    const year = body.year ? Number(body.year) : null;
+    const region = String(body.region || "").trim().slice(0,100);
+    const contactUrl = String(body.contact_url || "").trim().slice(0,300);
+    const imageUrl = String(body.image_url || "").trim().slice(0,500);
+    if (!make || !model || !Number.isSafeInteger(price) || price < 1 || price > 1000000000 || !/^https:\/\//i.test(contactUrl)) return reply({ error: "Укажите марку, модель, корректную цену и ссылку для связи (https://t.me/...)." }, 400);
+    if (year && (year < 1950 || year > 2027)) return reply({ error: "Проверьте год выпуска." }, 400);
+    if (imageUrl && !/^https:\/\//i.test(imageUrl)) return reply({ error: "Ссылка на фото должна начинаться с https://." }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS pending_user_listings (payload TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,title TEXT NOT NULL,price INTEGER NOT NULL,year INTEGER,region TEXT,contact_url TEXT NOT NULL,image_url TEXT,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+    const title = make + " " + model;
+    const payload = "autoradar-listing:" + uid + ":" + crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO pending_user_listings(payload,telegram_id,title,price,year,region,contact_url,image_url) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(payload, uid, title, price, year, region, contactUrl, imageUrl || null).run();
+    await env.DB.prepare("INSERT INTO payments(telegram_id,payload,stars,status) VALUES(?,?,100,'pending')").bind(uid, payload).run();
+    const invoice = await telegram(env, "createInvoiceLink", {
+      title: "Публикация объявления AutoRadar",
+      description: "Размещение объявления автомобиля в базе AutoRadar без срока удаления.",
+      payload, currency: "XTR", prices: [{ label: "Публикация навсегда", amount: 100 }]
+    });
+    return reply({ url: invoice });
+  }
+
   if (path === "/api/vip/invoice" && req.method === "POST") {
     const body = await req.json().catch(() => ({}));
     const days = Number(body.days);
