@@ -403,7 +403,7 @@ async function init() {
 $("#searchForm").addEventListener("submit", async event => {
   event.preventDefault();
   const raw = Object.fromEntries(new FormData(event.currentTarget));
-  const filters = { make: raw.make, priceMin: raw.priceMin, priceMax: raw.priceMax };
+  const filters = { make: raw.make, priceMax: raw.priceMax };
   try {
     await runSearch(filters);
   } catch (error) {
@@ -419,7 +419,7 @@ saveButton.style.marginTop = "10px";
 $("#searchForm").appendChild(saveButton);
 saveButton.onclick = async () => {
   const raw = Object.fromEntries(new FormData($("#searchForm")));
-  const filters = { make: raw.make, priceMin: raw.priceMin, priceMax: raw.priceMax };
+  const filters = { make: raw.make, priceMax: raw.priceMax };
   if (!Object.values(filters).some(value => String(value).trim())) {
     show("Сохранение поиска", "<p>Сначала укажите хотя бы один параметр поиска.</p>");
     return;
