@@ -123,42 +123,107 @@ function htmlText(value) {
 }
 
 const CAR_BRANDS = [
-  ["Mercedes-Benz", /\b(mercedes|mercedes[- ]?benz|мерседес|мерс)\b/i],
-  ["Volkswagen", /\b(volkswagen|vw|фольксваген|фольц)\b/i],
-  ["BMW", /\bbmw\b|бмв/i], ["Audi", /\baudi\b|ауди/i],
-  ["Toyota", /\btoyota\b|тойота/i], ["Lexus", /\blexus\b|лексус/i],
-  ["Hyundai", /\bhyundai\b|хендай|хундай/i], ["Kia", /\bkia\b|киа/i],
+  ["Mercedes-Benz", /\b(mercedes(?:[- ]?benz)?|мерседес(?:[- ]?бенц)?|мерс)\b/i],
+  ["Volkswagen", /\b(volkswagen|vw|фольксваген|фольцваген|фольц)\b/i],
+  ["BMW", /\bbmw\b|бмв|б\.м\.в/i], ["Audi", /\baudi\b|ауди/i],
+  ["Toyota", /\btoyota\b|тойота|таёта/i], ["Lexus", /\blexus\b|лексус/i],
+  ["Hyundai", /\bhyundai\b|хендай|хундай|хёндэ/i], ["Kia", /\bkia\b|киа/i],
   ["Nissan", /\bnissan\b|ниссан/i], ["Renault", /\brenault\b|рено/i],
   ["Skoda", /\bskoda\b|шкода/i], ["Ford", /\bford\b|форд/i],
-  ["Chevrolet", /\bchevrolet\b|шевроле/i], ["Opel", /\bopel\b|опель/i],
+  ["Chevrolet", /\bchevrolet\b|шевроле|шевролет/i], ["Opel", /\bopel\b|опель|опелька/i],
   ["Mazda", /\bmazda\b|мазда/i], ["Honda", /\bhonda\b|хонда/i],
-  ["Mitsubishi", /\bmitsubishi\b|митсубиси/i], ["Subaru", /\bsubaru\b|субару/i],
-  ["Peugeot", /\bpeugeot\b|пежо/i], ["Citroen", /\bcitroen\b|ситроен/i],
-  ["Volvo", /\bvolvo\b|вольво/i], ["Land Rover", /\bland\s?rover\b|лендровер/i],
+  ["Mitsubishi", /\bmitsubishi\b|митсубиси|мицубиси/i], ["Subaru", /\bsubaru\b|субару/i],
+  ["Peugeot", /\bpeugeot\b|пежо/i], ["Citroen", /\bcitroen\b|ситроен|ситруен/i],
+  ["Volvo", /\bvolvo\b|вольво/i], ["Land Rover", /\bland[\s-]?rover\b|ленд[\s-]?ровер|лендровер/i],
   ["Porsche", /\bporsche\b|порше/i], ["Jeep", /\bjeep\b|джип/i],
-  ["Suzuki", /\bsuzuki\b|сузуки/i], ["Daewoo", /\bdaewoo\b|дэу/i],
-  ["Lada", /\blada\b|лада|ваз\b|жигули/i], ["ГАЗ", /\bгазель\b|\bгаз\b/i],
-  ["УАЗ", /\bуаз\b|uaz/i], ["ЗАЗ", /\bзаз\b|zaz/i],
-  ["Chery", /\bchery\b|чери/i], ["Geely", /\bgeely\b|джили/i],
-  ["Haval", /\bhaval\b|хавал/i], ["Changan", /\bchangan\b|чанган/i],
-  ["Great Wall", /\bgreat\s?wall\b|грейтуолл/i], ["Lifan", /\blifan\b|лифан/i],
-  ["BYD", /\bbyd\b/i], ["Exeed", /\bexeed\b|эксид/i],
-  ["Москвич", /москвич/i], ["ИЖ", /\bиж\b/i]
+  ["Suzuki", /\bsuzuki\b|сузуки/i], ["Daewoo", /\bdaewoo\b|дэу|деу/i],
+  ["Lada", /\blada\b|лада|ваз(?:-?\d{2,5})?|жигули|жигуль/i],
+  ["ГАЗ", /\bгаз(?:ель|он|3110|24|21)?\b/i], ["УАЗ", /\bуаз\b|\buaz\b/i],
+  ["ЗАЗ", /\bзаз\b|\bzaz\b|запорожец/i], ["ИЖ", /\bиж\b|\bizh\b|иж[ -]?(?:2126|2715|одa|ода)/i],
+  ["Москвич", /москвич/i], ["Волга", /\bволга\b/i],
+  ["Chery", /\bchery\b|чери/i], ["Geely", /\bgeely\b|джили|джили\b|гили/i],
+  ["Haval", /\bhaval\b|хавал|хавейл/i], ["Changan", /\bchangan\b|чанган/i],
+  ["Great Wall", /\bgreat[\s-]?wall\b|грей[тд]\s*волл|грейтволл/i],
+  ["Lifan", /\blifan\b|лифан/i], ["BYD", /\bbyd\b|бид\b/i],
+  ["Exeed", /\bexeed\b|эксид|эксид/i], ["Omoda", /\bomoda\b|омода/i],
+  ["Jaecoo", /\bjaecoo\b|джейку/i], ["Jetour", /\bjetour\b|джетур/i],
+  ["Tank", /\btank\b|танк\b/i], ["Belgee", /\bbelgee\b|белджи|белджи/i],
+  ["Kaiyi", /\bkaiyi\b|кайи/i], ["JAC", /\bjac\b|джак/i],
+  ["GAC", /\bgac\b|гак\b/i], ["FAW", /\bfaw\b|фав\b/i],
+  ["Dongfeng", /\bdongfeng\b|дунфэн|донгфенг/i], ["Hozon", /\bhozon\b|нетта/i],
+  ["Li Auto", /\bli[\s-]?auto\b|лисян|ли\s*сян/i], ["Zeekr", /\bzeekr\b|зикр/i],
+  ["Voyah", /\bvoyah\b|воя\b/i], ["Hongqi", /\bhongqi\b|хончи/i],
+  ["Livan", /\blivan\b|ливан/i], ["Moskvich", /москвич/i],
+  ["Daewoo", /\bdaewoo\b|дэу|деу/i], ["Datsun", /\bdatsun\b|датсун/i],
+  ["Ravon", /\bravon\b|равон/i], ["ЗИЛ", /\bзил\b|\bzil\b/i],
+  ["КАМАЗ", /\bкамаз\b|\bkamaz\b/i], ["МАЗ", /\bмаз\b|\bmaz\b/i],
+  ["ПАЗ", /\bпаз\b|\bpaz\b/i], ["ЛуАЗ", /\bлуаз\b|\bluaz\b/i],
+  ["ЗАЗ", /\bзаз\b|\bzaz\b|запорожец/i], ["Tesla", /\btesla\b|тесла/i],
+  ["Mini", /\bmini\b|миникупер|мини купер/i], ["Fiat", /\bfiat\b|фиат/i],
+  ["Dodge", /\bdodge\b|додж/i], ["Chrysler", /\bchrysler\b|крайслер/i],
+  ["Cadillac", /\bcadillac\b|кадиллак/i], ["Infiniti", /\binfiniti\b|инфинити/i],
+  ["Acura", /\bacura\b|акура/i], ["Isuzu", /\bisuzu\b|исузу/i],
+  ["SsangYong", /\bssang[\s-]?yong\b|сангйонг|санг ёнг/i],
+  ["Great Wall", /\bgreat[\s-]?wall\b|грейт волл/i],
+  ["Alfa Romeo", /\balfa[\s-]?romeo\b|альфа[\s-]?ромео/i],
+  ["Jaguar", /\bjaguar\b|ягуар/i], ["Land Rover", /\bland[\s-]?rover\b|лендровер/i],
+  ["Mitsubishi", /\bmitsubishi\b|митсубиси|мицубиси/i],
+  ["Volga", /\bволга\b/i], ["Москвич", /москвич/i]
+];
+
+// Некоторые продавцы указывают только модель или народное название без марки.
+const CAR_MODEL_ALIASES = [
+  ["Lada", /\b(приора|гранта|калина|нива|нива\s*шевроле|шеви\s*нива|веста|ларгус|иксрей|x[\s-]?ray|самара|спутник|копейка|двойка|тройка|четверка|четвёрка|пятерка|пятёрка|шестерка|шестёрка|семерка|семёрка|восьмерка|восьмёрка|девятка|десятка|одиннадцатая|двенадцатая|2110|2111|2112|2101|2105|2106|2107|2108|2109|2113|2114|2115)\b/i],
+  ["Toyota", /\b(камри|королла|рав4|рав\s*4|авенсис|карина|калдина|прадо|крузак|ланд\s*крузер|ярис|аурис|хайлендер|венза)\b/i],
+  ["BMW", /\b(бумер|копейка\s*бмв|трешка|трёшка|пятерка\s*бмв|пятёрка\s*бмв|семерка\s*бмв|х[1-7])\b/i],
+  ["Mercedes-Benz", /\b(гелик|ешка|е[\s-]?класс|цешка|с[\s-]?класс|эс[\s-]?класс|млка|глк|гле|глс)\b/i],
+  ["Volkswagen", /\b(пассат|поло|гольф|туарег|тигуан|джетта|транспортер|кадди|шара(н|нн))\b/i],
+  ["Hyundai", /\b(солярис|акцент|соната|элантра|туссан|санта[\s-]?фе|крета|гетц|ай[\s-]?30|ай[\s-]?40)\b/i],
+  ["Kia", /\b(рио|сид|ceed|церато|оптима|к5|спортаж|соренто|пиканто|мохаве)\b/i],
+  ["Opel", /\b(астра|вектра|корса|инсигния|зафира|фронтера|мерива|омега|кадет)\b/i],
+  ["Ford", /\b(фокус|мондео|фиеста|фьюжн|эксплорер|куга|эскейп|транзит|форд\s*ка|с[\s-]?макс)\b/i],
+  ["Chevrolet", /\b(ланос|лачетти|круз|авео|нива\s*шевроле|каптива|эпика|тахо|орландо)\b/i],
+  ["Nissan", /\b(альмера|кашкай|х[\s-]?трейл|икстрейл|теана|тида|жук|патфайндер|мурано|примера|ноут|жук)\b/i],
+  ["Renault", /\b(логан|сандеро|дастер|меган|лагуна|сценик|каптур|арканa|колеос|клио)\b/i],
+  ["Mazda", /\b(мазда\s*[236]|матрешка|матрешка|сх[\s-]?[3579]|cx[\s-]?[3579]|трибьют)\b/i],
+  ["Mitsubishi", /\b(лансер|лансер\s*9|лансер\s*10|аутлендер|паджеро|галант|кольт|асх)\b/i],
+  ["Honda", /\b(цивик|аккорд|cr[\s-]?v|срв|джаз|пилот|фит|стрим)\b/i],
+  ["Audi", /\b(а[3-8]|ку[3578]|q[3578]|ауди\s*[aA][3-8])\b/i],
+  ["Skoda", /\b(октавия|рапид|суперб|фабия|йети|кодиак|карок)\b/i],
+  ["Peugeot", /\b(партнер|партнёр|308|408|407|307|3008|5008)\b/i],
+  ["Citroen", /\b(с4|с5|берлинго|джампер|джампи)\b/i],
+  ["Chery", /\b(тигго|tiggo|амулет|фора|аризо|exeed)\b/i],
+  ["Geely", /\b(атлас|эмгранд|кулрей|coolray|тугелла|монжаро|окавango|белджи)\b/i],
+  ["Haval", /\b(джолион|ф7|ф[57]|h[2679]|дарго)\b/i],
+  ["Daewoo", /\b(нексия|матиз|матис|дамас|джентра)\b/i],
+  ["UAZ", /\b(буханка|патриот|хантер|козлик|469)\b/i],
+  ["ГАЗ", /\b(газель|соболь|волга\s*3110|газ\s*3110)\b/i],
+  ["Datsun", /\b(он[\s-]?до|ми[\s-]?до)\b/i],
+  ["Lexus", /\b(rx[\s-]?\d{3}|lx[\s-]?\d{3}|es[\s-]?\d{3}|gx[\s-]?\d{3})\b/i],
+  ["Subaru", /\b(форестер|аутбек|импреза|легаси)\b/i],
+  ["Volvo", /\b(xc[\s-]?(?:60|90|70)|s[\s-]?(?:60|80)|v[\s-]?40)\b/i]
 ];
 function extractCarListing(value) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
   const brand = CAR_BRANDS.find(([, re]) => re.test(text));
-  if (!brand) return null;
-  const priceMatch = text.match(/(?:цена|стоимость|за|от)[^\d]{0,18}(\d[\d\s.,]{3,})/i)
-    || text.match(/(\d[\d\s.,]{3,})\s*(?:₽|руб(?:лей|ля)?\.?)/i)
-    || text.match(/\b(\d{5,9})\b/);
-  const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : 0;
-  if (!Number.isSafeInteger(price) || price < 10000 || price > 1000000000) return null;
+  const model = CAR_MODEL_ALIASES.find(([, re]) => re.test(text));
+  if (!brand && !model) return null;
+  const pricePatterns = [
+    /(?:цена|стоимость|за|от)\s*[:\-]?\s*(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})/i,
+    /(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})\s*(?:₽|руб(?:лей|ля)?\.?)/i,
+    /\b(\d{5,9})\b/
+  ];
+  let price = 0;
+  for (const pattern of pricePatterns) {
+    const match = text.match(pattern);
+    if (match) { price = Number(match[1].replace(/\D/g, "")); if (price) break; }
+  }
+  if (!Number.isSafeInteger(price) || price < 30000 || price > 1000000000) return null;
   const year = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
-  const saleSignal = /\b(продам|прода[её]тся|продаю|на продажу|срочно|торг|обмен|купить|продается авто)\b/i.test(text);
-  const detailSignal = !!year || /\b(пробег|км|двигател|коробк|акпп|мкпп|кузов|седан|хэтчбек|универсал|внедорожник|кроссовер|автомат|механика)\b/i.test(text);
+  const saleSignal = /\b(продам|прода[её]тся|продаю|на продажу|срочно|торг|обмен|купить|продается авто|отдам)\b/i.test(text);
+  const detailSignal = !!year || /\b(пробег|км|двигател|коробк|акпп|мкпп|кузов|седан|хэтчбек|универсал|внедорожник|кроссовер|автомат|механика|объем|объём|л\.с\.|состояние|владельц)\b/i.test(text);
   if (!saleSignal && !detailSignal) return null;
-  return { make: brand[0], price, year: year ? Number(year[1]) : null };
+  return { make: brand?.[0] || model?.[0] || null, price, year: year ? Number(year[1]) : null };
 }
 function isValidCarListing(value) { return !!extractCarListing(value); }
 
