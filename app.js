@@ -119,11 +119,46 @@ async function showAdminPanel() {
   try {
     const stats = await api("/api/admin/stats");
     show("Панель администратора", `
-      <p><b>Пользователей:</b> ${Number(stats.users || 0)}</p>
-      <p><b>Объявлений в базе:</b> ${Number(stats.listings || 0)}</p>
-      <p><b>Оплаченных VIP:</b> ${Number(stats.paid || 0)}</p>
-      <p class="muted">У администратора безлимитные поиски. Импорт объявлений подключён на сервере; форму импорта добавим отдельным шагом.</p>
+      <div class="admin-stats">
+        <p><b>Пользователей:</b> ${Number(stats.users || 0)}</p>
+        <p><b>Объявлений в базе:</b> ${Number(stats.listings || 0)}</p>
+        <p><b>Оплаченных VIP:</b> ${Number(stats.paid || 0)}</p>
+      </div>
+      <hr>
+      <h3>Добавить объявление</h3>
+      <form id="adminListingForm">
+        <label>Источник (например, VK или Avito)<input name="source" required placeholder="VK"></label>
+        <label>ID объявления в источнике<input name="external_id" required placeholder="post_12345"></label>
+        <label>Название автомобиля<input name="title" required placeholder="BMW X5 2018"></label>
+        <label>Ссылка на объявление<input name="url" type="url" required placeholder="https://..."></label>
+        <label>Цена, ₽<input name="price" type="number" min="0" placeholder="2500000"></label>
+        <label>Год выпуска<input name="year" type="number" min="1950" max="2027" placeholder="2018"></label>
+        <label>Регион<input name="region" placeholder="Москва"></label>
+        <label>Ссылка на фото<input name="image_url" type="url" placeholder="https://..."></label>
+        <button class="primary" type="submit">Добавить в базу</button>
+      </form>
+      <p class="muted">Объявление появится в результатах поиска. Автоматический сбор с площадок подключается отдельно и требует разрешённого источника данных.</p>
     `);
+    $("#adminListingForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = Object.fromEntries(new FormData(event.currentTarget));
+      const item = {
+        source: form.source.trim(),
+        external_id: form.external_id.trim(),
+        title: form.title.trim(),
+        url: form.url.trim(),
+        price: form.price ? Number(form.price) : null,
+        year: form.year ? Number(form.year) : null,
+        region: form.region.trim(),
+        image_url: form.image_url.trim() || null
+      };
+      try {
+        const result = await api("/api/admin/import", { items: [item] });
+        show("Объявление добавлено", "<p>Добавлено или обновлено: " + Number(result.imported || 0) + "</p>");
+      } catch (error) {
+        show("Не удалось добавить объявление", "<p>" + esc(error.message) + "</p>");
+      }
+    });
   } catch (error) {
     show("Панель администратора", "<p>" + esc(error.message) + "</p>");
   }
