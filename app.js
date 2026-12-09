@@ -89,7 +89,7 @@ async function updateNewListingsCount() {
   if (!me?.user?.is_vip && !me?.user?.is_admin) return;
   try {
     const data = await api("/api/vip/new-listings");
-    const count = (data.items || []).length;
+    const count = Number(data.unread_count ?? (data.items || []).length);
     const badge = $("#newCount");
     if (badge) {
       badge.textContent = count > 99 ? "99+" : String(count);
@@ -103,6 +103,7 @@ async function updateNewListingsCount() {
 
 async function loadVipNewListings() {
   try {
+    await api("/api/vip/new-listings/read", {});
     const data = await api("/api/vip/new-listings");
     const items = data.items || [];
     const badge = $("#newCount");
@@ -296,6 +297,8 @@ async function init() {
     $("#usage").textContent = me.usage.unlimited
       ? "Безлимит"
       : me.usage.used + "/" + me.usage.limit + " сегодня";
+    await updateDatabaseCount();
+    window.setInterval(updateDatabaseCount, 60000);
     if (me.user.is_vip || me.user.is_admin) {
       const newTab = document.querySelector('[data-tab="new"]');
       if (newTab) newTab.style.display = "inline-flex";
