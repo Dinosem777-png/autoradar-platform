@@ -121,14 +121,14 @@ function parseTelegramPreview(html, username) {
     const postPath = String(marker[1] || "");
     const id = postPath.split("/").pop();
     if (!id) continue;
-    const textMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/i);
-    const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/i);
+    const textMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const text = htmlText((textMatch || captionMatch || [,""])[1]);
     if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
-    const priceMatch = text.match(/(?:цена|стоимость|за)[^\\d]{0,18}([\\d][\\d\\s.,]{3,})/i) || text.match(/([\\d][\\d\\s.,]{3,})\\s*(?:₽|руб\\.?)/i);
-    const price = priceMatch ? Number(priceMatch[1].replace(/\\D/g, "")) : null;
-    const yearMatch = text.match(/\\b(19[89]\\d|20[0-2]\\d)\\b/);
-    const photo = chunk.match(/background-image:\\s*url\\(['"]?([^'")]+)['"]?\\)/i);
+    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\\d\s.,]{3,})/i) || text.match(/([\d][\\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
+    const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : null;
+    const yearMatch = text.match(/\b(19[89]\\d|20[0-2]\\d)\b/);
+    const photo = chunk.match(/background-image:\s*url\\(['"]?([^'")]+)['"]?\\)/i);
     found.push({
       source: "telegram:@" + username,
       external_id: username + "_" + id,
