@@ -1,4 +1,4 @@
-const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const API=window.AUTORADAR_API||"https://SET-WORKER-URL-HERE";let me=null;const $=s=>document.querySelector(s);const money=n=>new Intl.NumberFormat("ru-RU").format(n)+" ₽";
+const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const API=window.AUTORADAR_API||"https://autoradar-api.dinosem777.workers.dev";let me=null;const $=s=>document.querySelector(s);const money=n=>new Intl.NumberFormat("ru-RU").format(n)+" ₽";
 async function api(path,body){const r=await fetch(API+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","Authorization":"tma "+(tg?.initData||"")},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({error:"Некорректный ответ сервера"}));if(!r.ok)throw Error(d.error||"Ошибка сервера");return d}
 function show(title,html){$("#modalTitle").textContent=title;$("#modalBody").innerHTML=html;$("#modal").classList.remove("hidden")}
 async function init(){try{me=await api("/api/me");$("#usage").textContent=me.usage.used+"/"+me.usage.limit+" сегодня";}catch(e){$("#usage").textContent="Подключите приложение через Telegram";console.warn(e)}}
