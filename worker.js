@@ -103,20 +103,23 @@ function htmlText(value) {
     .replace(/\s+/g, " ").trim();
 }
 function parseTelegramPreview(html, username) {
-  const chunks = String(html || "").split('<div class="tgme_widget_message_wrap');
+  const source = String(html || "");
+  const markers = [...source.matchAll(/data-post=["']([^"']+)["']/gi)];
   const found = [];
-  for (const chunk of chunks) {
-    const post = chunk.match(/data-post=["']([^"']+)["']/);
-    if (!post) continue;
-    const id = post[1].split("/").pop();
-    const textMatch = chunk.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    const captionMatch = chunk.match(/<div class="tgme_widget_message_caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+  for (let i = 0; i < markers.length; i++) {
+    const marker = markers[i];
+    const chunk = source.slice(marker.index || 0, i + 1 < markers.length ? markers[i + 1].index : source.length);
+    const postPath = String(marker[1] || "");
+    const id = postPath.split("/").pop();
+    if (!id) continue;
+    const textMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_text[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/i);
+    const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/i);
     const text = htmlText((textMatch || captionMatch || [,""])[1]);
-    if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
-    const priceMatch = text.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || text.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
-    const price = priceMatch ? Number(priceMatch[1].replace(/\D/g, "")) : null;
-    const yearMatch = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
-    const photo = chunk.match(/background-image:\s*url\(['"]?([^'")]+)['"]?\)/i);
+    if (!text || !/(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|срочно|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mitsubishi|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text)) continue;
+    const priceMatch = text.match(/(?:цена|стоимость|за)[^\\d]{0,18}([\\d][\\d\\s.,]{3,})/i) || text.match(/([\\d][\\d\\s.,]{3,})\\s*(?:₽|руб\\.?)/i);
+    const price = priceMatch ? Number(priceMatch[1].replace(/\\D/g, "")) : null;
+    const yearMatch = text.match(/\\b(19[89]\\d|20[0-2]\\d)\\b/);
+    const photo = chunk.match(/background-image:\\s*url\\(['"]?([^'")]+)['"]?\\)/i);
     found.push({
       source: "telegram:@" + username,
       external_id: username + "_" + id,
