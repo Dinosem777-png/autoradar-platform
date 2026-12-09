@@ -207,16 +207,23 @@ function extractCarListing(value) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
   const brand = CAR_BRANDS.find(([, re]) => re.test(text));
   const model = brand ? null : CAR_MODEL_ALIASES.find(([, re]) => re.test(text));
-  if (!brand && !model) return null;
+  // Цена обязательна, но марка и модель не обязательны.
+  // Поддерживаем: 100 000, 100000, 100к, 100 тыс., а также суммы с ₽/руб.
   const pricePatterns = [
-    /(?:цена|стоимость|за|от)\s*[:\-]?\s*(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})/i,
+    /(?:цена|стоимость|за|от)\s*[:\-]?\s*(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9}|\d{1,3}\s*(?:к|к\.|тыс(?:яч(?:а|и)?)?\.?))\b?/i,
     /(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})\s*(?:₽|руб(?:лей|ля)?\.?)/i,
-    /\b(\d{5,9})\b/
+    /\b(\d{1,3})\s*(?:к|к\.|тыс(?:яч(?:а|и)?)?\.?)\b/i,
+    /\b(\d{1,3}(?:[\s.,]\d{3})+|\d{5,9})\b/
   ];
   let price = 0;
-  for (const pattern of pricePatterns) {
-    const match = text.match(pattern);
-    if (match) { price = Number(match[1].replace(/\D/g, "")); if (price) break; }
+  for (let i = 0; i < pricePatterns.length; i++) {
+    const match = text.match(pricePatterns[i]);
+    if (!match) continue;
+    const raw = match[1];
+    const compact = raw.replace(/\s+/g, "");
+    const multiplier = /(?:к|тыс)/i.test(raw) ? 1000 : 1;
+    price = Number(compact.replace(/[^\d]/g, "")) * multiplier;
+    if (price) break;
   }
   if (!Number.isSafeInteger(price) || price < 30000 || price > 1000000000) return null;
   const year = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
