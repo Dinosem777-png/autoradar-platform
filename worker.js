@@ -14,16 +14,22 @@ async function hmac(key, data) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
 }
 async function verifyInitData(raw, token) {
-  if (!raw || !token) return null;
+  if (!raw) return { user: null, reason: "Telegram не передал initData" };
+  if (!token) return { user: null, reason: "На сервере не настроен BOT_TOKEN" };
   const p = new URLSearchParams(raw), hash = p.get("hash");
-  if (!hash) return null;
+  if (!hash) return { user: null, reason: "В initData отсутствует подпись Telegram" };
   p.delete("hash");
   const check = [...p.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + "=" + v).join("\n");
   const secret = await hmac(enc.encode("WebAppData"), enc.encode(token));
-  if (toHex(await hmac(secret, enc.encode(check))) !== hash) return null;
+  if (toHex(await hmac(secret, enc.encode(check))) !== hash) return { user: null, reason: "Подпись не совпадает. Возможно, в Cloudflare указан старый BOT_TOKEN от другого токена бота." };
   const authDate = Number(p.get("auth_date"));
-  if (!authDate || Date.now() / 1000 - authDate > 86400 || authDate > Date.now() / 1000 + 60) return null;
-  try { return JSON.parse(p.get("user") || "null"); } catch { return null; }
+  if (!authDate) return { user: null, reason: "В initData отсутствует время авторизации" };
+  if (Date.now() / 1000 - authDate > 86400) return { user: null, reason: "Данные Telegram устарели. Полностью закройте и заново откройте приложение." };
+  if (authDate > Date.now() / 1000 + 60) return { user: null, reason: "Некорректное время авторизации Telegram" };
+  try {
+    const user = JSON.parse(p.get("user") || "null");
+    return user ? { user, reason: null } : { user: null, reason: "В initData отсутствуют данные пользователя" };
+  } catch { return { user: null, reason: "Не удалось прочитать данные пользователя Telegram" }; }
 }
 async function telegram(env, method, body) {
   const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, {
@@ -77,8 +83,9 @@ async function handle(req, env) {
   }
 
   const raw = (req.headers.get("Authorization") || "").replace(/^tma\s+/i, "");
-  const tgUser = await verifyInitData(raw, env.BOT_TOKEN);
-  if (!tgUser) return reply({ error: "Откройте приложение через Telegram" }, 401);
+  const verification = await verifyInitData(raw, env.BOT_TOKEN);
+  const tgUser = verification.user;
+  if (!tgUser) return reply({ error: verification.reason || "Не удалось проверить авторизацию Telegram" }, 401);
   const user = await ensureUser(env, tgUser), vip = isVip(user);
   const uid = String(tgUser.id);
   const adminIds = (env.ADMIN_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
