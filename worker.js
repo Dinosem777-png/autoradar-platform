@@ -162,6 +162,12 @@ async function handle(req, env) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (path === "/" || path === "/health") return reply({ ok: true, service: "autoradar-api", status: "online" });
 
+  // Public aggregate only: total listing count, no personal or listing-level data.
+  if (path === "/api/public/stats" && req.method === "GET") {
+    const total = await env.DB.prepare("SELECT COUNT(*) AS total FROM listings").first();
+    return reply({ listings: Number(total?.total || 0), updated_at: new Date().toISOString() });
+  }
+
   if (path === "/telegram/webhook" && req.method === "POST") {
     if (env.WEBHOOK_SECRET && req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return reply({ error: "forbidden" }, 403);
     const update = await req.json();
