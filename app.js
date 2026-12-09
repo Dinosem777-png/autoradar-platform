@@ -459,7 +459,7 @@ $("#userListingForm")?.addEventListener("submit", async event => {
     tg?.openInvoice(data.url, async status => {
       if (status === "paid") {
         formElement.reset();
-        show("Объявление опубликовано", "<p>Оплата получена. Ваш автомобиль добавлен в базу и останется в поиске без срока удаления.</p>");
+        show("Объявление отправлено на модерацию", "<p>Оплата получена. Администратор проверит объявление и сообщит вам о решении.</p>");
         await updateDatabaseCount();
       }
     });
@@ -483,7 +483,7 @@ function showProfile() {
     html += "<p>Статус: <b>" + (me.user.is_admin ? "Администратор" : (me.user.is_vip ? "Premium" : "Бесплатный")) + "</b></p>";
     html += "<p>Поиски сегодня: " + (me.usage.unlimited ? "Без ограничений" : me.usage.used + "/" + me.usage.limit) + "</p>";
     if (me.user.vip_until && isPremium) html += "<p>Premium до: " + esc(new Date(me.user.vip_until).toLocaleString("ru-RU")) + "</p>";
-    html += "<div class='referral-box'><h3>🎁 Получи 1 день Premium бесплатно</h3><p>Пригласи 3 друзей по своей ссылке. Засчитываются новые пользователи, которые впервые запустили бота по ней.</p><b>Приглашено: " + Number(referral.count || 0) + "/3</b><div class='ref-progress'><span style='width:" + Math.min(100,Number(referral.count||0)/3*100) + "%'></span></div><button id='shareReferral' class='primary' type='button'>Пригласить друзей</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button></div>";
+    html += "<div class='roulette-box'><h3>🎡 Рулетка AutoRadar</h3><p>Пригласи одного нового пользователя — получи 1 прокрутку. Друг должен впервые запустить бота по твоей ссылке.</p><div class='roulette-wheel' id='rouletteWheel'><span>🎁</span></div><b>Доступно прокруток: <span id='rouletteSpins'>" + Number(me.roulette?.spins || 0) + "</span></b><button id='spinRoulette' class='gold' type='button' " + (Number(me.roulette?.spins || 0) < 1 ? "disabled" : "") + ">🎡 Крутить рулетку</button><button id='shareReferral' class='primary' type='button'>Пригласить друга</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button><p class='roulette-odds'>Шансы: пусто — 97%; Premium на 1 час — 2%; на 1 день — 0,8%; на 3 дня — 0,2%.</p><p id='rouletteResult' class='muted'>Награда начисляется автоматически после прокрутки.</p><button id='watchAd' class='ghost' type='button' disabled>📺 Получить прокрутку за рекламу — скоро</button><small class='muted'>Просмотр рекламы появится после подключения рекламной сети.</small></div><div class='referral-box'><h3>🎁 Приглашай друзей</h3><p>Каждый новый пользователь, впервые запустивший бота по твоей ссылке, даёт одну прокрутку рулетки.</p><b>Приглашено: " + Number(referral.count || 0) + "</b></div>";
     if (isPremium) html += "<div class='notification-box'><b>Уведомления о новых авто</b><p class='muted'>Получайте сообщения от бота, когда появляется новое объявление. Бот должен быть запущен в личном чате.</p><button id='toggleNotifications' class='ghost' type='button'>" + (me.notifications_enabled ? "🔔 Уведомления включены" : "🔕 Уведомления выключены") + "</button></div>";
     if (me.user.is_admin) html += "<button id='openAdminPanel' class='primary' type='button'>⚙️ Админ-панель</button>";
     if (!isPremium) html += "<p class='muted'>Premium открывает VIP-ленту и уведомления о новых автомобилях.</p>";
@@ -491,6 +491,33 @@ function showProfile() {
     html = "<p>" + esc(initError || "Данные профиля пока не загружены.") + "</p><p>Telegram WebApp: " + (tg ? "найден" : "не найден") + "</p><p>initData: " + (tg?.initData ? "получен" : "пустой") + "</p>";
   }
   show("Профиль", html);
+  const spin = $("#spinRoulette");
+  if (spin) spin.onclick = async () => {
+    spin.disabled = true;
+    const resultBox = $("#rouletteResult");
+    resultBox.textContent = "Рулетка крутится…";
+    try {
+      const result = await api("/api/roulette/spin", {});
+      const wheel = $("#rouletteWheel");
+      if (wheel) {
+        wheel.classList.remove("spinning");
+        void wheel.offsetWidth;
+        wheel.classList.add("spinning");
+      }
+      me.roulette = { spins: result.spins };
+      if (result.vip_until) me.user.vip_until = result.vip_until;
+      resultBox.textContent = result.label;
+      $("#rouletteSpins").textContent = String(result.spins);
+      spin.disabled = result.spins < 1;
+      if (result.prize !== "empty") {
+        await init();
+        $("#rouletteResult").textContent = result.label + " Premium начислен!";
+      }
+    } catch (error) {
+      resultBox.textContent = error.message;
+      spin.disabled = false;
+    }
+  };
   const share = $("#shareReferral");
   if (share) share.onclick = () => {
     const link = referral.link || "";
