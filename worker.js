@@ -239,9 +239,8 @@ function parseTelegramPreview(html, username) {
     const captionMatch = chunk.match(/<div[^>]*class=["'][^"']*tgme_widget_message_caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const text = htmlText((textMatch || captionMatch || [, ""])[1]);
     const parsed = extractCarListing(text);
-    if (!parsed) continue;
-    const price = parsed.price;
-    const yearMatch = parsed.year ? [String(parsed.year)] : null;
+    const price = parsed?.price ?? null;
+    const yearMatch = parsed?.year ? [String(parsed.year)] : null;
 
     // Telegram preview photos are usually stored as CSS background-image;
     // some post layouts expose the image through src/data-src instead.
@@ -361,7 +360,6 @@ async function ingestTelegramMessage(env, message, kind) {
   const raw = message.text || message.caption || "";
   const text = String(raw).replace(/\s+/g, " ").trim();
   const parsed = extractCarListing(text);
-  if (!parsed) return;
   await ensureVipFeedTable(env);
   await ensureListingDedupe(env);
   const photo = message.photo?.slice(-1)[0];
@@ -369,8 +367,8 @@ async function ingestTelegramMessage(env, message, kind) {
   await saveTelegramListing(env, {
     source: source.name, external_id: String(chat.id) + "_" + message.message_id,
     title: text.slice(0, 500),
-    price: parsed.price,
-    year: parsed.year, region: "", url: link,
+    price: parsed?.price ?? null,
+    year: parsed?.year ?? null, region: "", url: link,
     image_url: photo?.file_id ? null : null
   });
 }
@@ -419,7 +417,6 @@ async function collectVkGroups(env) {
       for (const post of (data.response?.items || [])) {
         const body = String(post.text || "").replace(/\s+/g, " ").trim();
         const parsed = extractCarListing(body);
-        if (!parsed) continue;
         let photo = null;
         for (const attachment of (post.attachments || [])) if (attachment.type === "photo") {
           const sizes = attachment.photo?.sizes || [];
@@ -427,7 +424,7 @@ async function collectVkGroups(env) {
           if (photo) break;
         }
         await saveTelegramListing(env, { source: row.name, external_id: String(post.owner_id)+"_"+String(post.id), title: body.slice(0,500),
-          price: parsed.price, year: parsed.year,
+          price: parsed?.price ?? null, year: parsed?.year ?? null,
           region:"", url:"https://vk.com/wall"+post.owner_id+"_"+post.id, image_url:photo });
       }
       await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
@@ -580,7 +577,7 @@ async function handle(req, env) {
     const result = await env.DB.prepare("SELECT l.id,l.source,l.title,l.price,l.year,l.region,l.url,l.image_url,n.created_at AS detected_at FROM vip_new_listings n JOIN listings l ON l.id=n.listing_id WHERE n.expires_at>datetime('now') ORDER BY n.id DESC LIMIT 100").all();
     const read = await env.DB.prepare("SELECT last_seen FROM vip_feed_reads WHERE telegram_id=?").bind(uid).first();
     const unread = await env.DB.prepare("SELECT COUNT(*) AS n FROM vip_new_listings WHERE expires_at>datetime('now') AND created_at>COALESCE(?, '1970-01-01')").bind(read?.last_seen || null).first();
-    const items = (result.results || []).filter(x => isValidCarListing(x.title));
+    const items = result.results || [];
     return reply({ items, unread_count: Number(unread?.n || 0) });
   }
 
@@ -598,7 +595,7 @@ async function handle(req, env) {
     if (body.priceMax !== undefined && body.priceMax !== "") { sql += " AND price<=?"; args.push(Number(body.priceMax)); }
     sql += " ORDER BY created_at DESC LIMIT 50";
     const result = await env.DB.prepare(sql).bind(...args).all();
-    return reply({ items: (result.results || []).filter(x => isValidCarListing(x.title)) });
+    return reply({ items: result.results || [] });
   }
 
   if (path === "/api/saved-searches" && req.method === "GET") {
@@ -750,7 +747,7 @@ async function handle(req, env) {
       if (!Array.isArray(b.items) || b.items.length > 200) return reply({ error: "Передайте до 200 объявлений" }, 400);
       let imported = 0, duplicates = 0;
       for (const x of b.items) {
-        if (!x.source || !x.external_id || !x.title || !x.url || !isValidCarListing(x.title)) continue;
+        if (!x.source || !x.external_id || !x.title || !x.url) continue;
         await ensureListingDedupe(env);
         const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
         if (!existing && await findDuplicateListing(env, x)) { duplicates++; continue; }
