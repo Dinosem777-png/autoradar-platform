@@ -248,6 +248,44 @@ async function collectTelegramChannels(env) {
   }
 }
 
+
+function isCarPost(text) {
+  return /(авто|автомоб|машин|продам|прода[её]тся|куплю|обмен|цена|руб|₽|bmw|mercedes|мерседес|лада|ваз|toyota|тойота|kia|киа|hyundai|хендай|volkswagen|фольксваген|audi|ауди|ford|форд|nissan|ниссан|renault|рено|skoda|шкода|chevrolet|шевроле|mazda|мазда|honda|хонда|lexus|лексус|газель|уаз)/i.test(text);
+}
+async function collectVkGroups(env) {
+  await ensureSourcesTable(env);
+  const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='vk_group' AND enabled=1 ORDER BY id LIMIT 30").all();
+  for (const row of rows.results || []) {
+    try {
+      if (!env.VK_ACCESS_TOKEN) throw new Error("Не задан VK_ACCESS_TOKEN в Cloudflare Worker → Settings → Variables and Secrets.");
+      const cfg = JSON.parse(row.config_json || "{}"), domain = String(cfg.domain || "").trim();
+      if (!domain) throw new Error("Не указан адрес сообщества ВКонтакте.");
+      const params = new URLSearchParams({ domain, count: "30", filter: "owner", access_token: env.VK_ACCESS_TOKEN, v: "5.199" });
+      const response = await fetch("https://api.vk.com/method/wall.get?" + params.toString());
+      const data = await response.json();
+      if (data.error) throw new Error("VK API: " + (data.error.error_msg || "ошибка доступа") + " (код " + data.error.error_code + ")");
+      for (const post of (data.response?.items || [])) {
+        const body = String(post.text || "").replace(/\s+/g, " ").trim();
+        if (!body || !isCarPost(body)) continue;
+        const priceMatch = body.match(/(?:цена|стоимость|за)[^\d]{0,18}([\d][\d\s.,]{3,})/i) || body.match(/([\d][\d\s.,]{3,})\s*(?:₽|руб\.?)/i);
+        const yearMatch = body.match(/\b(19[89]\d|20[0-2]\d)\b/);
+        let photo = null;
+        for (const attachment of (post.attachments || [])) if (attachment.type === "photo") {
+          const sizes = attachment.photo?.sizes || [];
+          photo = sizes.sort((a,b) => (b.width||0)*(b.height||0) - (a.width||0)*(a.height||0))[0]?.url || null;
+          if (photo) break;
+        }
+        await saveTelegramListing(env, { source: row.name, external_id: String(post.owner_id)+"_"+String(post.id), title: body.slice(0,500),
+          price: priceMatch ? Number(priceMatch[1].replace(/\D/g,"")) || null : null, year: yearMatch ? Number(yearMatch[1]) : null,
+          region:"", url:"https://vk.com/wall"+post.owner_id+"_"+post.id, image_url:photo });
+      }
+      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
+    } catch(e) {
+      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=? WHERE id=?").bind(String(e.message||e).slice(0,300),row.id).run();
+    }
+  }
+}
+
 async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -411,18 +449,29 @@ async function handle(req, env) {
     if (!(env.ADMIN_IDS || "").split(",").map(x => x.trim()).includes(uid)) return reply({ error: "Доступ запрещён" }, 403);
 
     if (path === "/api/admin/sources" && req.method === "GET") {
-      const result = await env.DB.prepare("SELECT id,name,kind,enabled,last_run,last_error,config_json FROM sources WHERE kind LIKE 'telegram_%' ORDER BY id DESC").all();
+      const result = await env.DB.prepare("SELECT id,name,kind,enabled,last_run,last_error,config_json FROM sources WHERE kind LIKE 'telegram_%' OR kind='vk_group' ORDER BY id DESC").all();
       return reply({ items: (result.results || []).map(x => { let c={}; try{c=JSON.parse(x.config_json||"{}")}catch{} return {id:x.id,name:x.name,kind:x.kind,username:c.username||"",enabled:!!x.enabled,last_run:x.last_run,last_error:x.last_error}; }) });
     }
     if (path === "/api/admin/sources" && req.method === "POST") {
       const b = await req.json();
+      if (b.kind === "vk") {
+        const raw = String(b.username || "").trim();
+        const domain = raw.replace(/^https?:\/\/(m\.|www\.)?vk\.com\//i,"").replace(/^@/,"").replace(/[?#].*$/,"").replace(/\/$/,"").toLowerCase();
+        if (!/^[a-z0-9_.-]{2,64}$/.test(domain) || /^(club|public|event)\d+$/.test(domain)) return reply({error:"Укажите короткую ссылку сообщества, например vk.com/auto_lugansk."},400);
+        const name = "vk:" + domain;
+        try { await env.DB.prepare("INSERT INTO sources(name,kind,enabled,config_json) VALUES(?,?,1,?)").bind(name,"vk_group",JSON.stringify({domain})).run(); }
+        catch(e) {
+          if (!String(e.message||e).includes("UNIQUE")) throw e;
+          await env.DB.prepare("UPDATE sources SET kind=?,enabled=1,config_json=?,last_error=NULL WHERE name=?").bind("vk_group",JSON.stringify({domain}),name).run();
+        }
+        return reply({ok:true,name,kind:"vk_group",notice:"Сообщество добавлено. Для автоматического сбора нужно подключить VK_ACCESS_TOKEN с доступом к стене."});
+      }
       const kind = b.kind === "group" ? "telegram_group" : "telegram_channel";
       const username = String(b.username || "").trim().replace(/^https?:\/\/(www\.)?t\.me\//i,"").replace(/^@/,"").replace(/\/$/,"").toLowerCase();
       if (!/^[a-z0-9_]{5,32}$/.test(username)) return reply({error:"Укажите публичный @username или ссылку t.me/username"},400);
       const name = "telegram:@" + username;
-      try {
-        await env.DB.prepare("INSERT INTO sources(name,kind,enabled,config_json) VALUES(?,?,1,?)").bind(name,kind,JSON.stringify({username})).run();
-      } catch(e) {
+      try { await env.DB.prepare("INSERT INTO sources(name,kind,enabled,config_json) VALUES(?,?,1,?)").bind(name,kind,JSON.stringify({username})).run(); }
+      catch(e) {
         if (!String(e.message||e).includes("UNIQUE")) throw e;
         await env.DB.prepare("UPDATE sources SET kind=?,enabled=1,config_json=?,last_error=NULL WHERE name=?").bind(kind,JSON.stringify({username}),name).run();
       }
@@ -480,5 +529,5 @@ async function handle(req, env) {
 }
 export default {
   async fetch(request, env) { try { return await handle(request, env); } catch (e) { return reply({ error: e?.message || "Internal error" }, 500); } },
-  async scheduled(controller, env, ctx) { await collectTelegramChannels(env); }
+  async scheduled(controller, env, ctx) { await collectTelegramChannels(env); await collectVkGroups(env); }
 };
