@@ -125,7 +125,19 @@ async function showAdminPanel() {
         <p><b>Оплаченных VIP:</b> ${Number(stats.paid || 0)}</p>
       </div>
       <hr>
-      <h3>Добавить объявление</h3>
+      <h3>Telegram-источники</h3>
+      <p class="muted">Публичные каналы собираются автоматически каждые 10 минут. Для групп добавьте бота в группу и разрешите ему читать сообщения.</p>
+      <form id="telegramSourceForm">
+        <label>Тип источника
+          <select name="kind"><option value="channel">Открытый канал</option><option value="group">Группа (бот должен быть участником)</option></select>
+        </label>
+        <label>Ссылка или @username<input name="username" required placeholder="@auto_sale или https://t.me/auto_sale"></label>
+        <button class="primary" type="submit">Добавить Telegram-источник</button>
+      </form>
+      <div id="telegramSources" class="cards" style="margin-top:12px"></div>
+      <button id="setupTelegramWebhook" class="ghost" type="button" style="margin-top:12px;width:100%">Подключить приём сообщений Telegram</button>
+      <hr>
+      <h3>Добавить объявление вручную</h3>
       <form id="adminListingForm">
         <label>Источник (например, VK или Avito)<input name="source" required placeholder="VK"></label>
         <label>ID объявления в источнике<input name="external_id" required placeholder="post_12345"></label>
@@ -139,6 +151,52 @@ async function showAdminPanel() {
       </form>
       <p class="muted">Объявление появится в результатах поиска. Автоматический сбор с площадок подключается отдельно и требует разрешённого источника данных.</p>
     `);
+    async function refreshTelegramSources() {
+      const box = $("#telegramSources");
+      try {
+        const data = await api("/api/admin/sources");
+        const items = data.items || [];
+        box.innerHTML = items.length ? items.map(item => `
+          <article class="car"><div style="width:100%">
+            <h3>${esc(item.name)} <span class="badge">${item.kind === "telegram_group" ? "Группа" : "Канал"}</span></h3>
+            <p>${item.enabled ? "Включён" : "Отключён"} · ${item.last_run ? "Проверка: " + esc(item.last_run) : "Ещё не проверялся"}</p>
+            ${item.last_error ? '<p style="color:#ff9b9b">Ошибка: ' + esc(item.last_error) + '</p>' : ''}
+            <button class="ghost source-toggle" data-id="${Number(item.id)}" type="button">${item.enabled ? "Отключить" : "Включить"}</button>
+            <button class="ghost source-delete" data-id="${Number(item.id)}" type="button">Удалить</button>
+          </div></article>`).join("") : '<div class="empty">Telegram-источники пока не добавлены.</div>';
+        box.querySelectorAll(".source-toggle").forEach(button => button.onclick = async () => {
+          await api("/api/admin/sources/" + Number(button.dataset.id) + "/toggle", {});
+          await refreshTelegramSources();
+        });
+        box.querySelectorAll(".source-delete").forEach(button => button.onclick = async () => {
+          if (!confirm("Удалить этот источник?")) return;
+          await api("/api/admin/sources/" + Number(button.dataset.id) + "/delete", {});
+          await refreshTelegramSources();
+        });
+      } catch (error) {
+        box.innerHTML = '<div class="empty">' + esc(error.message) + '</div>';
+      }
+    }
+    $("#telegramSourceForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = Object.fromEntries(new FormData(event.currentTarget));
+      try {
+        const result = await api("/api/admin/sources", form);
+        await refreshTelegramSources();
+        show("Источник добавлен", "<p>" + esc(result.notice || "Источник сохранён.") + "</p>");
+      } catch (error) {
+        show("Не удалось добавить источник", "<p>" + esc(error.message) + "</p>");
+      }
+    });
+    $("#setupTelegramWebhook").onclick = async () => {
+      try {
+        await api("/api/admin/telegram-webhook", {});
+        show("Telegram подключён", "<p>Webhook настроен для приёма новых сообщений и публикаций.</p>");
+      } catch (error) {
+        show("Не удалось подключить Telegram", "<p>" + esc(error.message) + "</p>");
+      }
+    };
+    await refreshTelegramSources();
     $("#adminListingForm").addEventListener("submit", async event => {
       event.preventDefault();
       const form = Object.fromEntries(new FormData(event.currentTarget));
