@@ -127,11 +127,64 @@ async function ensureVipFeedTable(env) {
     expires_at TEXT NOT NULL DEFAULT (datetime('now','+7 days'))
   )`).run();
 }
+
+function normalizeListingTitle(value) {
+  return String(value || "").toLowerCase()
+    .replace(/https?:\\/\\/\\S+/g, " ")
+    .replace(/\\+?\\d[\\d()\\s-]{7,}\\d/g, " ")
+    .replace(/[^a-zа-яё0-9]+/gi, " ")
+    .replace(/\\b(продам|продается|продаётся|срочно|торг|обмен|цена|руб|рублей|собственник|владелец|звонить|писать|whatsapp|telegram|телефон|авто|автомобиль)\\b/gi, " ")
+    .replace(/\\s+/g, " ").trim();
+}
+function listingSimilarity(a, b) {
+  const aa = new Set(normalizeListingTitle(a).split(" ").filter(x => x.length > 1));
+  const bb = new Set(normalizeListingTitle(b).split(" ").filter(x => x.length > 1));
+  if (!aa.size || !bb.size) return 0;
+  let common = 0;
+  for (const word of aa) if (bb.has(word)) common++;
+  return common / (aa.size + bb.size - common);
+}
+async function ensureListingDedupe(env) {
+  try { await env.DB.prepare("ALTER TABLE listings ADD COLUMN dedupe_key TEXT").run(); } catch (e) {
+    if (!String(e.message || e).toLowerCase().includes("duplicate column")) throw e;
+  }
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_listings_dedupe_key ON listings(dedupe_key)").run();
+}
+async function findDuplicateListing(env, item) {
+  const key = normalizeListingTitle(item.title);
+  if (!key) return null;
+  const exact = await env.DB.prepare("SELECT id,url FROM listings WHERE dedupe_key=? LIMIT 1").bind(key).first();
+  if (exact) return exact;
+  const candidates = await env.DB.prepare(
+    "SELECT id,url,title,price,year FROM listings WHERE created_at>=datetime('now','-120 days') ORDER BY id DESC LIMIT 500"
+  ).all();
+  for (const candidate of candidates.results || []) {
+    const similarity = listingSimilarity(item.title, candidate.title);
+    if (similarity < (item.price && candidate.price ? 0.78 : 0.91)) continue;
+    if (item.price && candidate.price) {
+      const delta = Math.abs(Number(item.price) - Number(candidate.price)) / Math.max(Number(item.price), Number(candidate.price), 1);
+      if (delta > 0.03) continue;
+    }
+    if (item.year && candidate.year && Number(item.year) !== Number(candidate.year)) continue;
+    return candidate;
+  }
+  return null;
+}
+async function ensureVipReadTable(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS vip_feed_reads (telegram_id TEXT PRIMARY KEY, last_seen TEXT NOT NULL DEFAULT (datetime('now')))").run();
+}
+
 async function saveTelegramListing(env, item) {
   await ensureVipFeedTable(env);
+  await ensureListingDedupe(env);
   const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
-  await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url)")
-    .bind(item.source, String(item.external_id), item.title, item.price || null, item.year || null, item.region || "", item.url, item.image_url || null).run();
+  if (!existing) {
+    const duplicate = await findDuplicateListing(env, item);
+    if (duplicate) return { duplicate: true, existing_id: duplicate.id };
+  }
+  const dedupeKey = normalizeListingTitle(item.title);
+  await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url),dedupe_key=excluded.dedupe_key")
+    .bind(item.source, String(item.external_id), item.title, item.price || null, item.year || null, item.region || "", item.url, item.image_url || null, dedupeKey).run();
   if (!existing) {
     const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
     if (saved?.id) await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run();
@@ -285,11 +338,21 @@ async function handle(req, env) {
     return reply({ ok: true, enabled: !!enabled });
   }
 
+  if (path === "/api/vip/new-listings/read" && req.method === "POST") {
+    if (!vip && !isAdmin) return reply({ error: "Лента новых объявлений доступна только пользователям VIP." }, 403);
+    await ensureVipReadTable(env);
+    await env.DB.prepare("INSERT INTO vip_feed_reads(telegram_id,last_seen) VALUES(?,datetime('now')) ON CONFLICT(telegram_id) DO UPDATE SET last_seen=datetime('now')").bind(uid).run();
+    return reply({ ok: true });
+  }
+
   if (path === "/api/vip/new-listings" && req.method === "GET") {
     if (!vip && !isAdmin) return reply({ error: "Лента новых объявлений доступна только пользователям VIP." }, 403);
     await ensureVipFeedTable(env);
+    await ensureVipReadTable(env);
     const result = await env.DB.prepare("SELECT l.id,l.source,l.title,l.price,l.year,l.region,l.url,l.image_url,n.created_at AS detected_at FROM vip_new_listings n JOIN listings l ON l.id=n.listing_id WHERE n.expires_at>datetime('now') ORDER BY n.id DESC LIMIT 100").all();
-    return reply({ items: result.results || [] });
+    const read = await env.DB.prepare("SELECT last_seen FROM vip_feed_reads WHERE telegram_id=?").bind(uid).first();
+    const unread = await env.DB.prepare("SELECT COUNT(*) AS n FROM vip_new_listings WHERE expires_at>datetime('now') AND created_at>COALESCE(?, '1970-01-01')").bind(read?.last_seen || null).first();
+    return reply({ items: result.results || [], unread_count: Number(unread?.n || 0) });
   }
 
   if (path === "/api/search" && req.method === "POST") {
@@ -394,12 +457,15 @@ async function handle(req, env) {
     if (path === "/api/admin/import" && req.method === "POST") {
       const b = await req.json();
       if (!Array.isArray(b.items) || b.items.length > 200) return reply({ error: "Передайте до 200 объявлений" }, 400);
-      let imported = 0;
+      let imported = 0, duplicates = 0;
       for (const x of b.items) {
         if (!x.source || !x.external_id || !x.title || !x.url) continue;
+        await ensureListingDedupe(env);
         const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
-        await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=excluded.price,year=excluded.year,region=excluded.region,url=excluded.url,image_url=excluded.image_url")
-          .bind(x.source, String(x.external_id), x.title, Number(x.price) || null, Number(x.year) || null, x.region || "", x.url, x.image_url || null).run();
+        if (!existing && await findDuplicateListing(env, x)) { duplicates++; continue; }
+        const dedupeKey = normalizeListingTitle(x.title);
+        await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=excluded.price,year=excluded.year,region=excluded.region,url=excluded.url,image_url=excluded.image_url,dedupe_key=excluded.dedupe_key")
+          .bind(x.source, String(x.external_id), x.title, Number(x.price) || null, Number(x.year) || null, x.region || "", x.url, x.image_url || null, dedupeKey).run();
         if (!existing) {
           const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
           if (saved?.id) { await ensureVipFeedTable(env); await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run(); }
@@ -407,7 +473,7 @@ async function handle(req, env) {
         }
         imported++;
       }
-      return reply({ imported });
+      return reply({ imported, duplicates });
     }
   }
   return reply({ error: "Not found" }, 404);
