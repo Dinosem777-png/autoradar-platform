@@ -185,6 +185,13 @@ async function showAdminPanel() {
         <div><b>${Number(stats.paid || 0)}</b><small>VIP</small></div>
       </div>
       <details class="admin-section" open>
+        <summary>🛡️ Модерация объявлений <span>Проверка платных публикаций</span></summary>
+        <div class="admin-section-body">
+          <p class="muted compact-note">После оплаты объявления попадают сюда и не видны в поиске, пока ты их не одобришь.</p>
+          <div id="userListingsModeration" class="cards compact-cards"><div class="empty">Загрузка объявлений…</div></div>
+        </div>
+      </details>
+      <details class="admin-section" open>
         <summary>📡 Telegram-источники <span>Добавить каналы и группы</span></summary>
         <div class="admin-section-body">
           <p class="muted compact-note">Каналы проверяются каждые 5 минут. Для групп добавьте бота и разрешите ему читать сообщения.</p>
@@ -228,6 +235,40 @@ async function showAdminPanel() {
         </div>
       </details>
     `);;
+    async function refreshUserModeration() {
+      const box = $("#userListingsModeration");
+      try {
+        const data = await api("/api/admin/user-listings");
+        const items = data.items || [];
+        box.innerHTML = items.length ? items.map(item => `
+          <article class="car"><div style="width:100%">
+            <h3>${esc(item.title)} <span class="badge">На модерации</span></h3>
+            <p class="price">${money(item.price)}</p>
+            <p>Год: ${esc(item.year || "не указан")} · Регион: ${esc(item.region || "не указан")}</p>
+            <p>Контакт: <a target="_blank" rel="noopener" href="${safeUrl(item.contact_url)}">${esc(item.contact_url)}</a></p>
+            ${item.image_url ? '<p><a target="_blank" rel="noopener" href="' + safeUrl(item.image_url) + '">Открыть фото</a></p>' : ''}
+            <p>Пользователь: ${esc(item.first_name || item.telegram_id)} · ${esc(item.created_at)}</p>
+            <button class="primary moderation-approve" data-payload="${esc(item.payload)}" type="button">✓ Одобрить</button>
+            <button class="ghost moderation-reject" data-payload="${esc(item.payload)}" type="button">✕ Отклонить</button>
+          </div></article>`).join("") : '<div class="empty">Нет объявлений на модерации.</div>';
+        box.querySelectorAll(".moderation-approve").forEach(button => button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await api("/api/admin/user-listings/" + encodeURIComponent(button.dataset.payload), {action:"approve"});
+            await refreshUserModeration();
+            await updateDatabaseCount();
+          } catch(error) { show("Не удалось одобрить", "<p>" + esc(error.message) + "</p>"); }
+        });
+        box.querySelectorAll(".moderation-reject").forEach(button => button.onclick = async () => {
+          if (!confirm("Отклонить объявление? Оно не появится в поиске.")) return;
+          button.disabled = true;
+          try {
+            await api("/api/admin/user-listings/" + encodeURIComponent(button.dataset.payload), {action:"reject"});
+            await refreshUserModeration();
+          } catch(error) { show("Не удалось отклонить", "<p>" + esc(error.message) + "</p>"); }
+        });
+      } catch(error) { box.innerHTML = '<div class="empty">' + esc(error.message) + '</div>'; }
+    }
     async function refreshTelegramSources() {
       const box = $("#telegramSources");
       try {
@@ -306,6 +347,7 @@ async function showAdminPanel() {
         show("Не удалось подключить Telegram", "<p>" + esc(error.message) + "</p>");
       }
     };
+    await refreshUserModeration();
     await refreshTelegramSources();
     await refreshVkSources();
     $("#adminListingForm").addEventListener("submit", async event => {
