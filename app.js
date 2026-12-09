@@ -477,26 +477,36 @@ $("#vip30Btn").onclick = () => buyVip(30);
 function showRoulette() {
   const referral = me?.referral || {};
   const spins = Number(me?.roulette?.spins || 0);
-  show("🎡 Рулетка AutoRadar", "<div class='roulette-box'><p>Пригласи одного нового пользователя — получи 1 прокрутку. Друг должен впервые запустить бота по твоей ссылке.</p><div class='roulette-wheel' id='rouletteWheel'><span>🎁</span></div><b>Доступно прокруток: <span id='rouletteSpins'>" + spins + "</span></b><button id='spinRoulette' class='gold' type='button' " + (spins < 1 ? "disabled" : "") + ">🎡 Крутить рулетку</button><button id='shareReferral' class='primary' type='button'>Пригласить друга</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button><p id='rouletteResult' class='muted'>Награда начисляется автоматически после прокрутки.</p><button id='watchAd' class='ghost' type='button' disabled>📺 Получить прокрутку за рекламу — скоро</button><small class='muted'>Просмотр рекламы появится после подключения рекламной сети.</small></div><div class='referral-box'><h3>🎁 Приглашай друзей</h3><p>Каждый новый пользователь, впервые запустивший бота по твоей ссылке, даёт одну прокрутку рулетки.</p><b>Приглашено: " + Number(referral.count || 0) + "</b></div>");
+  show("🎡 Рулетка AutoRadar", "<div class='roulette-box'><p>Пригласи одного нового пользователя — получи 1 прокрутку. Друг должен впервые запустить бота по твоей ссылке.</p><div class='roulette-stage'><div class='roulette-pointer'></div><div class='roulette-wheel' id='rouletteWheel' aria-label='Колесо рулетки'><div class='roulette-labels'><span>ПУСТО</span><span>PREMIUM</span><span>ПУСТО</span><span>ПУСТО</span><span>ПУСТО</span><span>ПУСТО</span><span>ПУСТО</span><span>ПУСТО</span></div><div class='roulette-hub'>AR</div></div></div><b class='roulette-spins'>Доступно прокруток: <span id='rouletteSpins'>" + spins + "</span></b><button id='spinRoulette' class='gold' type='button' " + (spins < 1 ? "disabled" : "") + ">🎡 Крутить рулетку</button><p id='rouletteResult' class='roulette-result' aria-live='polite'>Награда начисляется автоматически после прокрутки.</p><button id='shareReferral' class='primary' type='button'>Пригласить друга</button><button id='copyReferral' class='ghost' type='button'>Скопировать ссылку</button><button id='watchAd' class='ghost' type='button' disabled>📺 Получить прокрутку за рекламу — скоро</button><small class='muted'>Просмотр рекламы появится после подключения рекламной сети.</small></div><div class='referral-box'><h3>🎁 Приглашай друзей</h3><p>Каждый новый пользователь, впервые запустивший бота по твоей ссылке, даёт одну прокрутку рулетки.</p><b>Приглашено: " + Number(referral.count || 0) + "</b></div>");
   const spin = $("#spinRoulette");
   if (spin) spin.onclick = async () => {
     spin.disabled = true;
     const resultBox = $("#rouletteResult");
-    resultBox.textContent = "Рулетка крутится…";
+    const wheel = $("#rouletteWheel");
+    resultBox.textContent = "Запускаем рулетку…";
     try {
       const result = await api("/api/roulette/spin", {});
-      const wheel = $("#rouletteWheel");
-      if (wheel) { wheel.classList.remove("spinning"); void wheel.offsetWidth; wheel.classList.add("spinning"); }
       me.roulette = { spins: result.spins };
       if (result.vip_until) me.user.vip_until = result.vip_until;
-      resultBox.textContent = result.label;
+      if (wheel) {
+        wheel.classList.remove("spinning");
+        wheel.style.transition = "none";
+        wheel.style.transform = "rotate(0deg)";
+        void wheel.offsetWidth;
+        const stopAngle = 360 * (7 + Math.floor(Math.random() * 4)) + Math.floor(Math.random() * 360);
+        wheel.style.transition = "transform 5.8s cubic-bezier(.08,.78,.12,1)";
+        wheel.style.transform = "rotate(" + stopAngle + "deg)";
+        resultBox.textContent = "Колесо вращается…";
+        await new Promise(resolve => window.setTimeout(resolve, 6000));
+      }
+      resultBox.textContent = result.prize !== "empty" ? "🎉 " + result.label + " — Premium начислен!" : "В этот раз пусто. Попробуй ещё раз!";
       $("#rouletteSpins").textContent = String(result.spins);
       spin.disabled = result.spins < 1;
-      if (result.prize !== "empty") {
-        await init();
-        $("#rouletteResult").textContent = result.label + " Premium начислен!";
-      }
-    } catch (error) { resultBox.textContent = error.message; spin.disabled = false; }
+      if (result.prize !== "empty") await init();
+    } catch (error) {
+      resultBox.textContent = error.message;
+      spin.disabled = false;
+    }
   };
   const share = $("#shareReferral");
   if (share) share.onclick = () => {
