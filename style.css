@@ -72,3 +72,25 @@ nav button{min-height:48px;padding:6px 5px;gap:2px;border-radius:12px;font-size:
 .database-counter small{display:block;margin-top:3px;color:#9eafc6;font-size:10px}
 .live-dot{width:8px;height:8px;margin-left:auto;border-radius:50%;background:#35d49a;box-shadow:0 0 0 4px #35d49a20;flex:none}
 @media(max-width:440px){.database-counter{margin-top:13px;padding:10px 12px}.database-counter strong{font-size:18px}}
+
+
+/* Compact navigation that does not cover the page */
+body{padding-bottom:118px}
+nav{width:min(410px,calc(100% - 24px));height:54px;bottom:max(5px,env(safe-area-inset-bottom));padding:4px 6px;gap:3px;border-radius:16px}
+nav button{min-height:44px;padding:4px 3px;gap:2px;border-radius:11px;font-size:10px}
+.nav-icon{font-size:15px}.nav-label{font-size:9px;line-height:1.05}
+@media(max-width:440px){body{padding-bottom:112px}nav{width:calc(100% - 20px);height:50px;bottom:max(4px,env(safe-area-inset-bottom));padding:3px 4px}nav button{min-height:42px;padding:3px 1px}.nav-icon{font-size:14px}.nav-label{font-size:8px}}
+.vip{display:block}.vip-copy{margin-bottom:14px}
+.vip-benefits{padding-left:18px;margin:10px 0;color:#d4dfef;font-size:12px;line-height:1.65}
+.vip-benefits li{padding-left:2px;margin:3px 0}
+.vip-prices{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.vip-prices .gold{width:100%;padding:13px 8px;font-size:12px;white-space:normal;margin:0}
+.vip-prices small{grid-column:1/-1;color:#92a4bc;font-size:10px;text-align:center}
+.admin-hidden{display:none!important}
+.referral-box,.notification-box{margin-top:14px;padding:13px;border:1px solid #304762;border-radius:14px;background:#111d2d}
+.referral-box h3{margin:0 0 7px;font-size:14px}
+.referral-box p,.notification-box p{font-size:11px;line-height:1.45}
+.ref-progress{height:7px;background:#293b52;border-radius:8px;overflow:hidden;margin:9px 0}
+.ref-progress span{display:block;height:100%;background:linear-gradient(90deg,#35c995,#63a9ff);border-radius:8px}
+.referral-box button{margin-top:8px}
+@media(max-width:350px){.vip-prices{grid-template-columns:1fr}.vip-prices small{grid-column:1}}
