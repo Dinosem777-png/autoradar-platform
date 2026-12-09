@@ -71,10 +71,31 @@ async function runSearch(filters) {
   renderListings(data.items || []);
 }
 
+async function updateNewListingsCount() {
+  if (!me?.user?.is_vip && !me?.user?.is_admin) return;
+  try {
+    const data = await api("/api/vip/new-listings");
+    const count = (data.items || []).length;
+    const badge = $("#newCount");
+    if (badge) {
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.hidden = count === 0;
+      badge.setAttribute("aria-label", count + " новых объявлений");
+    }
+  } catch (error) {
+    console.warn("AutoRadar new listings count:", error);
+  }
+}
+
 async function loadVipNewListings() {
   try {
     const data = await api("/api/vip/new-listings");
     const items = data.items || [];
+    const badge = $("#newCount");
+    if (badge) {
+      badge.textContent = items.length > 99 ? "99+" : String(items.length);
+      badge.hidden = items.length === 0;
+    }
     if (!items.length) {
       show("🚨 Новые объявления", '<p class="empty">Пока новых объявлений нет. Как только в подключённых каналах появится подходящая машина, она отобразится здесь.</p>');
       return;
@@ -151,7 +172,7 @@ async function showAdminPanel() {
       <details class="admin-section" open>
         <summary>📡 Telegram-источники <span>Добавить каналы и группы</span></summary>
         <div class="admin-section-body">
-          <p class="muted compact-note">Каналы проверяются каждые 10 минут. Для групп добавьте бота и разрешите ему читать сообщения.</p>
+          <p class="muted compact-note">Каналы проверяются каждые 5 минут. Для групп добавьте бота и разрешите ему читать сообщения.</p>
           <form id="telegramSourceForm" class="compact-form">
             <select name="kind" aria-label="Тип источника"><option value="channel">Открытый канал</option><option value="group">Группа</option></select>
             <input name="username" required placeholder="@имя_канала или ссылка">
@@ -264,6 +285,8 @@ async function init() {
     if (me.user.is_vip || me.user.is_admin) {
       const newTab = document.querySelector('[data-tab="new"]');
       if (newTab) newTab.style.display = "inline-flex";
+      await updateNewListingsCount();
+      window.setInterval(updateNewListingsCount, 60000);
     }
     if (me.user.is_admin) {
       $("#vipBtn").style.display = "none";
