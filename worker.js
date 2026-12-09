@@ -220,9 +220,6 @@ function extractCarListing(value) {
   }
   if (!Number.isSafeInteger(price) || price < 30000 || price > 1000000000) return null;
   const year = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
-  const saleSignal = /\b(продам|прода[её]тся|продаю|на продажу|срочно|торг|обмен|купить|продается авто|отдам)\b/i.test(text);
-  const detailSignal = !!year || /\b(пробег|км|двигател|коробк|акпп|мкпп|кузов|седан|хэтчбек|универсал|внедорожник|кроссовер|автомат|механика|объем|объём|л\.с\.|состояние|владельц)\b/i.test(text);
-  if (!saleSignal && !detailSignal) return null;
   return { make: brand?.[0] || model?.[0] || null, price, year: year ? Number(year[1]) : null };
 }
 function isValidCarListing(value) { return !!extractCarListing(value); }
