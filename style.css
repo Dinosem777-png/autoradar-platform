@@ -32,3 +32,13 @@
 .car-info h3{line-height:1.35;overflow-wrap:anywhere}
 .car-info p{line-height:1.35}
 @media(max-width:440px){.car{gap:10px;padding:10px}.car .photo{width:82px;min-width:82px;height:68px}.car-info h3{font-size:13px}.car-info .price{font-size:14px}}
+
+/* Modern floating bottom navigation */
+nav{z-index:20;left:50%;right:auto;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(720px,calc(100% - 24px));justify-content:space-around;align-items:center;gap:4px;padding:8px 10px;background:rgba(17,28,44,.88);border:1px solid rgba(133,164,205,.2);border-radius:22px;box-shadow:0 12px 40px #0006;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+nav button{position:relative;display:flex;flex:1;min-width:0;align-items:center;justify-content:center;gap:6px;padding:11px 9px;border:1px solid transparent;border-radius:15px;color:#91a2ba;font-size:12px;font-weight:650;white-space:nowrap;transition:background .18s ease,color .18s ease,transform .18s ease}
+nav button.active{background:linear-gradient(135deg,#28558a,#493e91);border-color:#6a8fcb55;color:#fff;box-shadow:inset 0 1px 0 #ffffff20,0 5px 16px #183d7655}
+.nav-icon{font-size:18px;line-height:1}.nav-label{overflow:hidden;text-overflow:ellipsis}
+.nav-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:20px;background:#ff4d67;color:#fff;font-size:10px;font-weight:900;line-height:1;box-shadow:0 0 0 2px #172337;animation:count-pop .25s ease-out}
+.nav-count[hidden]{display:none}
+@keyframes count-pop{0%{transform:scale(.65)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+@media(max-width:440px){nav{bottom:max(8px,env(safe-area-inset-bottom));padding:6px;gap:2px;border-radius:19px}nav button{flex-direction:column;gap:3px;padding:8px 3px;font-size:10px;border-radius:13px}.nav-icon{font-size:17px}.nav-count{position:absolute;top:2px;right:calc(50% - 23px);min-width:17px;height:17px;font-size:9px}}
