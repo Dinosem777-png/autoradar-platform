@@ -56,7 +56,7 @@ async function ensureNotificationTable(env) {
 }
 async function notifyVipUsers(env, item) {
   await ensureNotificationTable(env);
-  const users = await env.DB.prepare("SELECT u.telegram_id FROM users u LEFT JOIN vip_notification_settings s ON s.telegram_id=u.telegram_id WHERE u.is_vip=1 AND datetime(u.vip_until)>datetime('now') AND u.bot_started=1 AND COALESCE(s.enabled,1)=1").all();
+  const users = await env.DB.prepare("SELECT u.telegram_id FROM users u LEFT JOIN vip_notification_settings s ON s.telegram_id=u.telegram_id WHERE datetime(u.vip_until)>datetime('now') AND u.bot_started=1 AND COALESCE(s.enabled,1)=1").all();
   const price = item.price ? new Intl.NumberFormat("ru-RU").format(item.price) + " ₽" : "Цена не указана";
   const message = "🚗 Новое объявление в AutoRadar!\n" + String(item.title || "Автомобиль").slice(0, 500) + "\n💰 " + price + (item.year ? "\n📅 " + item.year : "") + (item.region ? "\n📍 " + item.region : "") + "\n\nОткрыть объявление: " + item.url;
   for (const user of (users.results || [])) {
@@ -78,7 +78,7 @@ async function registerReferral(env, referredId, startPayload) {
       const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(referrerId).first();
       const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
       const until = new Date(base + 86400000).toISOString();
-      await env.DB.prepare("UPDATE users SET is_vip=1,vip_until=? WHERE telegram_id=?").bind(until, referrerId).run();
+      await env.DB.prepare("UPDATE users SET vip_until=? WHERE telegram_id=?").bind(until, referrerId).run();
       await telegram(env, "sendMessage", { chat_id: referrerId, text: "🎉 Вы пригласили 3 друзей! Вам начислен 1 день AutoRadar VIP бесплатно." }).catch(() => {});
     }
   }
@@ -332,7 +332,7 @@ async function handle(req, env) {
           const until = new Date(base + days * 86400000).toISOString();
           await env.DB.batch([
             env.DB.prepare("UPDATE payments SET status='paid',telegram_charge_id=? WHERE payload=? AND status='pending'").bind(p.telegram_payment_charge_id, p.invoice_payload),
-            env.DB.prepare("UPDATE users SET is_vip=1,vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
+            env.DB.prepare("UPDATE users SET vip_until=? WHERE telegram_id=?").bind(until, String(u.id))
           ]);
           await telegram(env, "sendMessage", { chat_id: u.id, text: "⭐ AutoRadar VIP активирован на " + days + " дней! Уведомления о новых авто включены." }).catch(() => {});
         }
