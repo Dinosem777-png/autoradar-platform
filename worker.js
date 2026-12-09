@@ -506,7 +506,7 @@ async function handle(req, env) {
     const payload = "autoradar-listing:" + uid + ":" + crypto.randomUUID();
     await env.DB.prepare("INSERT INTO pending_user_listings(payload,telegram_id,title,price,year,region,contact_url,image_url) VALUES(?,?,?,?,?,?,?,?)")
       .bind(payload, uid, title, price, year, region, contactUrl, imageUrl || null).run();
-    await env.DB.prepare("INSERT INTO payments(telegram_id,payload,stars,status) VALUES(?,?,100,'pending')").bind(uid, payload).run();
+    await env.DB.prepare("INSERT INTO payments(telegram_id,payload,amount,stars,status) VALUES(?,?,100,100,'pending')").bind(uid, payload).run();
     const invoice = await telegram(env, "createInvoiceLink", {
       title: "Публикация объявления AutoRadar",
       description: "Размещение объявления автомобиля в базе AutoRadar без срока удаления.",
@@ -522,7 +522,7 @@ async function handle(req, env) {
     const price = days === 7 ? 300 : (days === 30 ? 600 : 0);
     if (!price) return reply({ error: "Выберите тариф на 7 или 30 дней." }, 400);
     const payload = "autoradar-vip:" + days + ":" + uid + ":" + crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO payments(telegram_id,payload,stars,status) VALUES(?,?,?,'pending')").bind(uid, payload, price).run();
+    await env.DB.prepare("INSERT INTO payments(telegram_id,payload,amount,stars,status) VALUES(?,?,?,?,'pending')").bind(uid, payload, price, price).run();
     const invoice = await telegram(env, "createInvoiceLink", {
       title: "AutoRadar VIP на " + days + " дней",
       description: "50 поисков в день, новые объявления и уведомления в Telegram.",
