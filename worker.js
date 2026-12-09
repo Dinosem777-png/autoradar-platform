@@ -47,6 +47,15 @@ async function ensureUser(env, u) {
 }
 function isVip(user) { return !!user.vip_until && Date.parse(user.vip_until) > Date.now(); }
 
+async function ensurePaymentsSchema(env) {
+  // Миграция старой таблицы payments: добавляем сумму в Telegram Stars.
+  try {
+    await env.DB.prepare("ALTER TABLE payments ADD COLUMN stars INTEGER NOT NULL DEFAULT 0").run();
+  } catch (e) {
+    if (!String(e.message || e).toLowerCase().includes("duplicate column")) throw e;
+  }
+}
+
 async function ensureReferralTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, referrer_id TEXT NOT NULL, referred_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_rewards (referrer_id TEXT PRIMARY KEY, rewarded_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
@@ -312,6 +321,7 @@ async function handle(req, env) {
   }
 
   if (path === "/telegram/webhook" && req.method === "POST") {
+    await ensurePaymentsSchema(env);
     if (env.WEBHOOK_SECRET && req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return reply({ error: "forbidden" }, 403);
     const update = await req.json();
     if (update.channel_post) await ingestTelegramMessage(env, update.channel_post, "telegram_channel");
@@ -479,6 +489,7 @@ async function handle(req, env) {
     return reply({ ok: true });
   }
   if (path === "/api/listings/invoice" && req.method === "POST") {
+    await ensurePaymentsSchema(env);
     const body = await req.json().catch(() => ({}));
     const make = String(body.make || "").trim().slice(0,60);
     const model = String(body.model || "").trim().slice(0,80);
@@ -505,6 +516,7 @@ async function handle(req, env) {
   }
 
   if (path === "/api/vip/invoice" && req.method === "POST") {
+    await ensurePaymentsSchema(env);
     const body = await req.json().catch(() => ({}));
     const days = Number(body.days);
     const price = days === 7 ? 300 : (days === 30 ? 600 : 0);
