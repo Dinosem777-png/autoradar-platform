@@ -86,7 +86,20 @@ async function saveTelegramListing(env, item) {
   await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url)")
     .bind(item.source, String(item.external_id), item.title, item.price || null, item.year || null, item.region || "", item.url, item.image_url || null).run();
 }
+async function ensureSourcesTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    last_run TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+}
 async function ingestTelegramMessage(env, message, kind) {
+  await ensureSourcesTable(env);
   const chat = message?.chat;
   if (!chat) return;
   const username = String(chat.username || "").toLowerCase();
@@ -111,6 +124,7 @@ async function ingestTelegramMessage(env, message, kind) {
   });
 }
 async function collectTelegramChannels(env) {
+  await ensureSourcesTable(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='telegram_channel' AND enabled=1 ORDER BY id LIMIT 20").all();
   for (const row of rows.results || []) {
     let username = "";
@@ -230,6 +244,7 @@ async function handle(req, env) {
   }
 
   if (path.startsWith("/api/admin/")) {
+    await ensureSourcesTable(env);
     if (!(env.ADMIN_IDS || "").split(",").map(x => x.trim()).includes(uid)) return reply({ error: "Доступ запрещён" }, 403);
 
     if (path === "/api/admin/sources" && req.method === "GET") {
