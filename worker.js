@@ -226,6 +226,7 @@ async function handle(req, env) {
       if (!inc.meta?.changes) return reply({ error: "Дневной лимит исчерпан. Подключите VIP для 50 поисков в день." }, 429);
     }
     let sql = "SELECT id,source,title,price,year,region,url,image_url,created_at FROM listings WHERE 1=1", args = [];
+    if (!vip && !isAdmin) sql += " AND source NOT LIKE 'telegram:%'";
     if (body.make) { sql += " AND title LIKE ?"; args.push("%" + String(body.make).trim() + "%"); }
     if (body.model) { sql += " AND title LIKE ?"; args.push("%" + String(body.model).trim() + "%"); }
     if (body.region) { sql += " AND region LIKE ?"; args.push("%" + body.region + "%"); }
