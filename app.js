@@ -493,7 +493,7 @@ function showRoulette() {
         wheel.style.transition = "none";
         wheel.style.transform = "rotate(0deg)";
         void wheel.offsetWidth;
-        const stopAngle = 360 * (7 + Math.floor(Math.random() * 4)) + Math.floor(Math.random() * 360);
+        const stopAngle = 360 * (7 + Math.floor(Math.random() * 4)) + (result.prize !== "empty" ? 45 : 135 + Math.floor(Math.random() * 90));
         wheel.style.transition = "transform 5.8s cubic-bezier(.08,.78,.12,1)";
         wheel.style.transform = "rotate(" + stopAngle + "deg)";
         resultBox.textContent = "Колесо вращается…";
