@@ -39,6 +39,16 @@ async function telegram(env, method, body) {
   if (!d.ok) throw new Error(d.description || "Telegram API error");
   return d.result;
 }
+
+async function ensureTelegramWebhook(env) {
+  const url = "https://autoradar-api.dinosem777.workers.dev/telegram/webhook";
+  const info = await telegram(env, "getWebhookInfo", {});
+  if (info.url !== url) {
+    const body = { url, allowed_updates: ["message", "channel_post", "pre_checkout_query"], drop_pending_updates: false };
+    if (env.WEBHOOK_SECRET) body.secret_token = env.WEBHOOK_SECRET;
+    await telegram(env, "setWebhook", body);
+  }
+}
 async function ensureUser(env, u) {
   await env.DB.prepare(
     "INSERT INTO users(telegram_id,first_name,username,bot_started) VALUES(?,?,?,1) ON CONFLICT(telegram_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,bot_started=1"
@@ -586,10 +596,8 @@ async function handle(req, env) {
       }
     }
     if (path === "/api/admin/telegram-webhook" && req.method === "POST") {
-      const body = {url:"https://autoradar-api.dinosem777.workers.dev/telegram/webhook",allowed_updates:["message","channel_post","pre_checkout_query"],drop_pending_updates:false};
-      if (env.WEBHOOK_SECRET) body.secret_token = env.WEBHOOK_SECRET;
-      const result = await telegram(env,"setWebhook",body);
-      return reply({ok:!!result});
+      await ensureTelegramWebhook(env);
+      return reply({ok:true});
     }
     if (path === "/api/admin/user-listings" && req.method === "GET") {
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS pending_user_listings (payload TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,title TEXT NOT NULL,price INTEGER NOT NULL,year INTEGER,region TEXT,contact_url TEXT NOT NULL,image_url TEXT,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
@@ -653,5 +661,10 @@ async function handle(req, env) {
 }
 export default {
   async fetch(request, env) { try { return await handle(request, env); } catch (e) { return reply({ error: e?.message || "Internal error" }, 500); } },
-  async scheduled(controller, env, ctx) { await collectTelegramChannels(env); await collectVkGroups(env); }
+  async scheduled(controller, env, ctx) {
+    // Автоматически восстанавливаем Telegram webhook без ручного нажатия кнопки.
+    try { await ensureTelegramWebhook(env); } catch (e) {}
+    await collectTelegramChannels(env);
+    await collectVkGroups(env);
+  }
 };
