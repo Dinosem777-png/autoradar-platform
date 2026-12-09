@@ -507,7 +507,8 @@ async function handle(req, env) {
     const result = await env.DB.prepare("SELECT l.id,l.source,l.title,l.price,l.year,l.region,l.url,l.image_url,n.created_at AS detected_at FROM vip_new_listings n JOIN listings l ON l.id=n.listing_id WHERE n.expires_at>datetime('now') ORDER BY n.id DESC LIMIT 100").all();
     const read = await env.DB.prepare("SELECT last_seen FROM vip_feed_reads WHERE telegram_id=?").bind(uid).first();
     const unread = await env.DB.prepare("SELECT COUNT(*) AS n FROM vip_new_listings WHERE expires_at>datetime('now') AND created_at>COALESCE(?, '1970-01-01')").bind(read?.last_seen || null).first();
-    return reply({ items: result.results || [], unread_count: Number(unread?.n || 0) });
+    const items = (result.results || []).filter(x => isValidCarListing(x.title));
+    return reply({ items, unread_count: Number(unread?.n || 0) });
   }
 
   if (path === "/api/search" && req.method === "POST") {
