@@ -63,6 +63,13 @@ async function notifyVipUsers(env, item) {
     try { await telegram(env, "sendMessage", { chat_id: user.telegram_id, text: message, disable_web_page_preview: true }); } catch (e) {}
   }
 }
+async function ensureRouletteTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS roulette_wallets (telegram_id TEXT PRIMARY KEY, spins INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+}
+async function addRouletteSpin(env, telegramId) {
+  await ensureRouletteTables(env);
+  await env.DB.prepare("INSERT INTO roulette_wallets(telegram_id,spins) VALUES(?,1) ON CONFLICT(telegram_id) DO UPDATE SET spins=spins+1,updated_at=datetime('now')").bind(String(telegramId)).run();
+}
 async function registerReferral(env, referredId, startPayload) {
   const match = String(startPayload || "").match(/^ref_(\d+)$/);
   if (!match || match[1] === String(referredId)) return;
@@ -70,7 +77,11 @@ async function registerReferral(env, referredId, startPayload) {
   const referrerId = match[1];
   const referrer = await env.DB.prepare("SELECT telegram_id FROM users WHERE telegram_id=?").bind(referrerId).first();
   if (!referrer) return;
-  await env.DB.prepare("INSERT OR IGNORE INTO referrals(referrer_id,referred_id) VALUES(?,?)").bind(referrerId, String(referredId)).run();
+  const referralInsert = await env.DB.prepare("INSERT OR IGNORE INTO referrals(referrer_id,referred_id) VALUES(?,?)").bind(referrerId, String(referredId)).run();
+  if (referralInsert.meta?.changes) {
+    await addRouletteSpin(env, referrerId);
+    await telegram(env, "sendMessage", { chat_id: referrerId, text: "🎡 Вам начислена 1 прокрутка рулетки за нового приглашённого друга!" }).catch(() => {});
+  }
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id=?").bind(referrerId).first();
   if (Number(count?.n || 0) >= 3) {
     const reward = await env.DB.prepare("INSERT OR IGNORE INTO referral_rewards(referrer_id) VALUES(?)").bind(referrerId).run();
@@ -372,12 +383,37 @@ async function handle(req, env) {
     const referrals = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrals WHERE referrer_id=?").bind(uid).first();
     const reward = await env.DB.prepare("SELECT referrer_id FROM referral_rewards WHERE referrer_id=?").bind(uid).first();
     const notification = await env.DB.prepare("SELECT enabled FROM vip_notification_settings WHERE telegram_id=?").bind(uid).first();
+    await ensureRouletteTables(env);
+    const roulette = await env.DB.prepare("SELECT spins FROM roulette_wallets WHERE telegram_id=?").bind(uid).first();
     return reply({
       user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until, bot_started: !!user.bot_started },
       usage: { used: usage?.count || 0, limit, unlimited: isAdmin },
       referral: { count: Number(referrals?.n || 0), rewarded: !!reward, link: "https://t.me/AutoRadarSearch_Bot?start=ref_" + uid },
+      roulette: { spins: Number(roulette?.spins || 0) },
       notifications_enabled: notification ? !!notification.enabled : true
     });
+  }
+
+  if (path === "/api/roulette/spin" && req.method === "POST") {
+    await ensureRouletteTables(env);
+    const spent = await env.DB.prepare("UPDATE roulette_wallets SET spins=spins-1,updated_at=datetime('now') WHERE telegram_id=? AND spins>0").bind(uid).run();
+    if (!spent.meta?.changes) return reply({ error: "Нет доступных прокруток. Пригласите друга, чтобы получить попытку." }, 409);
+    const bytes = new Uint32Array(1);
+    crypto.getRandomValues(bytes);
+    const roll = bytes[0] % 10000;
+    let prize = "empty", hours = 0;
+    if (roll >= 9700 && roll < 9900) { prize = "hour"; hours = 1; }
+    else if (roll >= 9900 && roll < 9980) { prize = "day"; hours = 24; }
+    else if (roll >= 9980) { prize = "three_days"; hours = 72; }
+    if (hours) {
+      const current = await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(uid).first();
+      const base = current?.vip_until && Date.parse(current.vip_until) > Date.now() ? Date.parse(current.vip_until) : Date.now();
+      const until = new Date(base + hours * 3600000).toISOString();
+      await env.DB.prepare("UPDATE users SET vip_until=? WHERE telegram_id=?").bind(until, uid).run();
+    }
+    const balance = await env.DB.prepare("SELECT spins FROM roulette_wallets WHERE telegram_id=?").bind(uid).first();
+    const labels = { empty: "Пусто 😕", hour: "🎉 Premium на 1 час!", day: "🎉 Premium на 1 день!", three_days: "🏆 Premium на 3 дня!" };
+    return reply({ ok: true, prize, label: labels[prize], spins: Number(balance?.spins || 0), vip_until: hours ? (await env.DB.prepare("SELECT vip_until FROM users WHERE telegram_id=?").bind(uid).first())?.vip_until : user.vip_until });
   }
 
   if (path === "/api/notifications" && req.method === "POST") {
