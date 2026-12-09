@@ -269,7 +269,7 @@ async function handle(req, env) {
     const reward = await env.DB.prepare("SELECT referrer_id FROM referral_rewards WHERE referrer_id=?").bind(uid).first();
     const notification = await env.DB.prepare("SELECT enabled FROM vip_notification_settings WHERE telegram_id=?").bind(uid).first();
     return reply({
-      user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until },
+      user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until, bot_started: !!user.bot_started },
       usage: { used: usage?.count || 0, limit, unlimited: isAdmin },
       referral: { count: Number(referrals?.n || 0), rewarded: !!reward, link: "https://t.me/AutoRadarSearch_Bot?start=ref_" + uid },
       notifications_enabled: notification ? !!notification.enabled : true
