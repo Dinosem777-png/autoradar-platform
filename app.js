@@ -360,7 +360,8 @@ async function init() {
 
 $("#searchForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const filters = Object.fromEntries(new FormData(event.currentTarget));
+  const raw = Object.fromEntries(new FormData(event.currentTarget));
+  const filters = { make: raw.make, priceMin: raw.priceMin, priceMax: raw.priceMax };
   try {
     await runSearch(filters);
   } catch (error) {
@@ -375,13 +376,14 @@ saveButton.textContent = "☆ Сохранить поиск";
 saveButton.style.marginTop = "10px";
 $("#searchForm").appendChild(saveButton);
 saveButton.onclick = async () => {
-  const filters = Object.fromEntries(new FormData($("#searchForm")));
+  const raw = Object.fromEntries(new FormData($("#searchForm")));
+  const filters = { make: raw.make, priceMin: raw.priceMin, priceMax: raw.priceMax };
   if (!Object.values(filters).some(value => String(value).trim())) {
     show("Сохранение поиска", "<p>Сначала укажите хотя бы один параметр поиска.</p>");
     return;
   }
   try {
-    await api("/api/saved-searches", { name: [filters.make, filters.model].filter(Boolean).join(" ") || "Мой поиск", filters });
+    await api("/api/saved-searches", { name: [filters.make].filter(Boolean).join(" ") || "Мой поиск", filters });
     show("Готово", "<p>Поиск сохранён. Его можно открыть во вкладке «Сохранённое».</p>");
   } catch (error) {
     show("Не удалось сохранить", "<p>" + esc(error.message) + "</p>");
@@ -397,6 +399,35 @@ async function buyVip(days) {
     else show("Premium", "<p>Счёт создан, откройте его в Telegram.</p>");
   } catch (error) { show("Покупка Premium", "<p>" + esc(error.message) + "</p>"); }
 }
+$("#userListingForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = Object.fromEntries(new FormData(event.currentTarget));
+  const listing = {
+    make: form.make.trim(), model: form.model.trim(), price: Number(form.price),
+    year: form.year ? Number(form.year) : null, region: form.region.trim(),
+    contact_url: form.contact_url.trim(), image_url: form.image_url.trim()
+  };
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = "Создаём счёт…";
+  try {
+    const data = await api("/api/listings/invoice", listing);
+    if (!data.url) throw new Error("Не удалось создать счёт Telegram Stars.");
+    tg?.openInvoice(data.url, async status => {
+      if (status === "paid") {
+        event.currentTarget.reset();
+        show("Объявление опубликовано", "<p>Оплата получена. Ваш автомобиль добавлен в базу и останется в поиске без срока удаления.</p>");
+        await updateDatabaseCount();
+      }
+    });
+  } catch (error) {
+    show("Не удалось разместить объявление", "<p>" + esc(error.message) + "</p>");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Оплатить 100 ⭐ и разместить";
+  }
+});
+
 $("#vip7Btn").onclick = () => buyVip(7);
 $("#vip30Btn").onclick = () => buyVip(30);
 
