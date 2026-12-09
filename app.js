@@ -1,5 +1,216 @@
-const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const API=window.AUTORADAR_API||"https://autoradar-api.dinosem777.workers.dev";let me=null,initError="";const $=s=>document.querySelector(s);const money=n=>new Intl.NumberFormat("ru-RU").format(n)+" ₽";
-async function api(path,body){const r=await fetch(API+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","Authorization":"tma "+(tg?.initData||"")},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({error:"Некорректный ответ сервера"}));if(!r.ok)throw Error(d.error||"Ошибка сервера");return d}
-function show(title,html){$("#modalTitle").textContent=title;$("#modalBody").innerHTML=html;$("#modal").classList.remove("hidden")}
-async function init(){try{if(!tg){throw Error("Telegram WebApp SDK не найден. Откройте приложение кнопкой меню бота.");}if(!tg.initData){throw Error("Telegram не передал initData. Похоже, ссылка открывается как обычная ссылка, а не как Mini App. Нужно проверить тип кнопки меню в BotFather.");}me=await api("/api/me");initError="";$("#usage").textContent=me.usage.unlimited?"Безлимит":me.usage.used+"/"+me.usage.limit+" сегодня";if(me.user.is_admin)$("#vipBtn").style.display="none";}catch(e){initError=e.message||"Неизвестная ошибка";$("#usage").textContent="Ошибка подключения";console.warn("AutoRadar init:",e)}}
-$("#searchForm").addEventListener("submit",async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{const d=await api("/api/search",f);$("#count").textContent=d.items.length+" найдено";$("#listings").innerHTML=d.items.length?d.items.map(x=>'<article class="car"><div class="photo">🚘</div><div><h3>'+esc(x.title)+'</h3><div class="price">'+money(x.price)+'</div><p>'+esc(x.year||"")+' · '+esc(x.region||"")+'</p><p>'+esc(x.source||"Источник")+' · <a target="_blank" rel="noopener" href="'+safeUrl(x.url)+'">Открыть</a></p></div></article>').join(""):'<div class="empty">Ничего не найдено. Попробуйте изменить фильтры.</div>';}catch(err){show("Не удалось выполнить поиск","<p>"+esc(err.message)+"</p>")}});$("#vipBtn").onclick=async()=>{try{const d=await api("/api/vip/invoice",{});if(d.url)tg?.openInvoice(d.url,s=>{if(s==="paid")init()});else show("VIP","<p>Счёт создан, откройте его в Telegram.</p>")}catch(e){show("Покупка VIP","<p>"+esc(e.message)+"</p>")}};$("#profileBtn").onclick=()=>show("Профиль",me?'<p>Пользователь: '+esc(me.user.first_name||"Telegram")+'</p><p>Статус: '+(me.user.is_admin?"Администратор":(me.user.is_vip?"VIP":"Бесплатный"))+'</p><p>Поиски сегодня: '+(me.usage.unlimited?"Без ограничений":me.usage.used+"/"+me.usage.limit)+'</p>':'<p>'+esc(initError||'Данные профиля пока не загружены.')+'</p><p>Telegram WebApp: '+(tg?'найден':'не найден')+'</p><p>initData: '+(tg?.initData?'получен':'пустой')+'</p>');$("#closeModal").onclick=()=>$("#modal").classList.add("hidden");document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");if(b.dataset.tab!=="search")show(b.dataset.tab==="saved"?"Сохранённые поиски":"Профиль",'<p>Этот раздел подключается к API на следующем этапе.</p>')});function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}function safeUrl(v){try{const u=new URL(v);return ["https:","http:"].includes(u.protocol)?u.href:"#"}catch{return "#"}}init();
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+const API = window.AUTORADAR_API || "https://autoradar-api.dinosem777.workers.dev";
+let me = null;
+let initError = "";
+let lastFilters = {};
+
+const $ = s => document.querySelector(s);
+const money = n => n == null ? "Цена не указана" : new Intl.NumberFormat("ru-RU").format(n) + " ₽";
+
+async function api(path, body) {
+  const response = await fetch(API + path, {
+    method: body !== undefined ? "POST" : "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "tma " + (tg?.initData || "")
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const data = await response.json().catch(() => ({ error: "Некорректный ответ сервера" }));
+  if (!response.ok) throw new Error(data.error || "Ошибка сервера");
+  return data;
+}
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) ? url.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
+function show(title, html) {
+  $("#modalTitle").textContent = title;
+  $("#modalBody").innerHTML = html;
+  $("#modal").classList.remove("hidden");
+}
+
+function closeModal() {
+  $("#modal").classList.add("hidden");
+}
+
+function renderListings(items) {
+  $("#count").textContent = items.length + " найдено";
+  $("#listings").innerHTML = items.length
+    ? items.map(item => `
+      <article class="car">
+        <div class="photo">🚘</div>
+        <div>
+          <h3>${esc(item.title)}</h3>
+          <div class="price">${money(item.price)}</div>
+          <p>${esc(item.year || "")} · ${esc(item.region || "")}</p>
+          <p>${esc(item.source || "Источник")} · <a target="_blank" rel="noopener" href="${safeUrl(item.url)}">Открыть</a></p>
+        </div>
+      </article>`).join("")
+    : '<div class="empty">Ничего не найдено. Попробуйте изменить фильтры.</div>';
+}
+
+async function runSearch(filters) {
+  lastFilters = { ...filters };
+  const data = await api("/api/search", filters);
+  renderListings(data.items || []);
+}
+
+async function loadSavedSearches() {
+  const data = await api("/api/saved-searches");
+  const items = data.items || [];
+  if (!items.length) {
+    show("Сохранённые поиски", '<p class="empty">Пока нет сохранённых запросов. Выполните поиск и нажмите «Сохранить поиск».</p>');
+    return;
+  }
+  show("Сохранённые поиски", items.map(item => {
+    let filters = {};
+    try { filters = JSON.parse(item.filters_json || "{}"); } catch {}
+    return `
+      <article class="car">
+        <div>
+          <h3>${esc(item.name || "Мой поиск")}</h3>
+          <p>${esc([filters.make, filters.model, filters.region].filter(Boolean).join(" · ") || "Фильтры сохранены")}</p>
+          <button class="primary saved-run" data-filters="${esc(JSON.stringify(filters))}">Запустить</button>
+          <button class="ghost saved-delete" data-id="${Number(item.id)}">Удалить</button>
+        </div>
+      </article>`;
+  }).join(""));
+  document.querySelectorAll(".saved-run").forEach(button => {
+    button.onclick = async () => {
+      try {
+        const filters = JSON.parse(button.dataset.filters);
+        closeModal();
+        await runSearch(filters);
+        $("#searchForm").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (error) {
+        show("Ошибка поиска", "<p>" + esc(error.message) + "</p>");
+      }
+    };
+  });
+  document.querySelectorAll(".saved-delete").forEach(button => {
+    button.onclick = async () => {
+      try {
+        await api("/api/saved-searches/" + Number(button.dataset.id), {});
+        await loadSavedSearches();
+      } catch (error) {
+        show("Не удалось удалить", "<p>" + esc(error.message) + "</p>");
+      }
+    };
+  });
+}
+
+async function showAdminPanel() {
+  try {
+    const stats = await api("/api/admin/stats");
+    show("Панель администратора", `
+      <p><b>Пользователей:</b> ${Number(stats.users || 0)}</p>
+      <p><b>Объявлений в базе:</b> ${Number(stats.listings || 0)}</p>
+      <p><b>Оплаченных VIP:</b> ${Number(stats.paid || 0)}</p>
+      <p class="muted">У администратора безлимитные поиски. Импорт объявлений подключён на сервере; форму импорта добавим отдельным шагом.</p>
+    `);
+  } catch (error) {
+    show("Панель администратора", "<p>" + esc(error.message) + "</p>");
+  }
+}
+
+async function init() {
+  try {
+    if (!tg) throw new Error("Telegram WebApp SDK не найден. Откройте приложение кнопкой меню бота.");
+    if (!tg.initData) throw new Error("Telegram не передал данные авторизации. Откройте приложение через кнопку меню бота.");
+    me = await api("/api/me");
+    initError = "";
+    $("#usage").textContent = me.usage.unlimited
+      ? "Безлимит"
+      : me.usage.used + "/" + me.usage.limit + " сегодня";
+    if (me.user.is_admin) {
+      $("#vipBtn").style.display = "none";
+      const adminButton = document.createElement("button");
+      adminButton.className = "ghost";
+      adminButton.textContent = "Админ-панель";
+      adminButton.onclick = showAdminPanel;
+      $("#profileBtn").insertAdjacentElement("afterend", adminButton);
+    }
+  } catch (error) {
+    initError = error.message || "Неизвестная ошибка";
+    $("#usage").textContent = "Ошибка подключения";
+    console.warn("AutoRadar init:", error);
+  }
+}
+
+$("#searchForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const filters = Object.fromEntries(new FormData(event.currentTarget));
+  try {
+    await runSearch(filters);
+  } catch (error) {
+    show("Не удалось выполнить поиск", "<p>" + esc(error.message) + "</p>");
+  }
+});
+
+const saveButton = document.createElement("button");
+saveButton.type = "button";
+saveButton.className = "ghost";
+saveButton.textContent = "☆ Сохранить поиск";
+saveButton.style.marginTop = "10px";
+$("#searchForm").appendChild(saveButton);
+saveButton.onclick = async () => {
+  const filters = Object.fromEntries(new FormData($("#searchForm")));
+  if (!Object.values(filters).some(value => String(value).trim())) {
+    show("Сохранение поиска", "<p>Сначала укажите хотя бы один параметр поиска.</p>");
+    return;
+  }
+  try {
+    await api("/api/saved-searches", { name: [filters.make, filters.model].filter(Boolean).join(" ") || "Мой поиск", filters });
+    show("Готово", "<p>Поиск сохранён. Его можно открыть во вкладке «Сохранённое».</p>");
+  } catch (error) {
+    show("Не удалось сохранить", "<p>" + esc(error.message) + "</p>");
+  }
+};
+
+$("#vipBtn").onclick = async () => {
+  try {
+    const data = await api("/api/vip/invoice", {});
+    if (data.url) tg?.openInvoice(data.url, status => {
+      if (status === "paid") init();
+    });
+    else show("VIP", "<p>Счёт создан, откройте его в Telegram.</p>");
+  } catch (error) {
+    show("Покупка VIP", "<p>" + esc(error.message) + "</p>");
+  }
+};
+
+$("#profileBtn").onclick = () => show("Профиль", me
+  ? `<p>Пользователь: ${esc(me.user.first_name || "Telegram")}</p>
+     <p>Статус: ${me.user.is_admin ? "Администратор" : (me.user.is_vip ? "VIP" : "Бесплатный")}</p>
+     <p>Поиски сегодня: ${me.usage.unlimited ? "Без ограничений" : me.usage.used + "/" + me.usage.limit}</p>`
+  : `<p>${esc(initError || "Данные профиля пока не загружены.")}</p>
+     <p>Telegram WebApp: ${tg ? "найден" : "не найден"}</p>
+     <p>initData: ${tg?.initData ? "получен" : "пустой"}</p>`);
+
+$("#closeModal").onclick = closeModal;
+document.querySelectorAll("nav button").forEach(button => {
+  button.onclick = () => {
+    document.querySelectorAll("nav button").forEach(item => item.classList.remove("active"));
+    button.classList.add("active");
+    if (button.dataset.tab === "saved") loadSavedSearches();
+    if (button.dataset.tab === "profile") $("#profileBtn").click();
+  };
+});
+
+init();
