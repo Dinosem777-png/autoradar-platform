@@ -82,9 +82,23 @@ function parseTelegramPreview(html, username) {
   }
   return found.slice(-40);
 }
+async function ensureVipFeedTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS vip_new_listings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    listing_id INTEGER NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL DEFAULT (datetime('now','+7 days'))
+  )`).run();
+}
 async function saveTelegramListing(env, item) {
+  await ensureVipFeedTable(env);
+  const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
   await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url)")
     .bind(item.source, String(item.external_id), item.title, item.price || null, item.year || null, item.region || "", item.url, item.image_url || null).run();
+  if (!existing) {
+    const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
+    if (saved?.id) await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run();
+  }
 }
 async function ensureSourcesTable(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sources (
@@ -195,6 +209,13 @@ async function handle(req, env) {
   if (path === "/api/me") {
     const usage = await env.DB.prepare("SELECT count FROM daily_usage WHERE telegram_id=? AND day=?").bind(uid, today).first();
     return reply({ user: { id: tgUser.id, first_name: tgUser.first_name || "", is_vip: vip, is_admin: isAdmin, vip_until: user.vip_until }, usage: { used: usage?.count || 0, limit, unlimited: isAdmin } });
+  }
+
+  if (path === "/api/vip/new-listings" && req.method === "GET") {
+    if (!vip && !isAdmin) return reply({ error: "Лента новых объявлений доступна только пользователям VIP." }, 403);
+    await ensureVipFeedTable(env);
+    const result = await env.DB.prepare("SELECT l.id,l.source,l.title,l.price,l.year,l.region,l.url,l.image_url,n.created_at AS detected_at FROM vip_new_listings n JOIN listings l ON l.id=n.listing_id WHERE n.expires_at>datetime('now') ORDER BY n.id DESC LIMIT 100").all();
+    return reply({ items: result.results || [] });
   }
 
   if (path === "/api/search" && req.method === "POST") {
