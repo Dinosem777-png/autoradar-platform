@@ -103,3 +103,17 @@ nav button{min-height:44px;padding:4px 3px;gap:2px;border-radius:11px;font-size:
   .modal{padding:8px 8px calc(12px + env(safe-area-inset-bottom));z-index:100}
   .modal-card{max-height:calc(100dvh - 28px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
 }
+
+
+/* AutoRadar roulette */
+.roulette-box{margin-top:14px;padding:14px;border:1px solid #6b5b35;border-radius:16px;background:linear-gradient(145deg,#25243a,#172235);text-align:center}
+.roulette-box h3{margin:0 0 7px;font-size:16px}
+.roulette-box p{font-size:11px;line-height:1.45;color:#b9c7d9}
+.roulette-wheel{width:148px;height:148px;margin:14px auto;border-radius:50%;border:7px solid #d5ad55;background:conic-gradient(#4b5668 0 25%,#647187 25% 50%,#4b5668 50% 75%,#647187 75% 100%);box-shadow:0 0 0 4px #d5ad5525,0 8px 24px #0005;display:grid;place-items:center;position:relative}
+.roulette-wheel:before{content:"";position:absolute;inset:8px;border:2px dashed #ffffff70;border-radius:50%}
+.roulette-wheel span{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#e6bd65;color:#172235;font-size:25px;box-shadow:0 2px 9px #0006;z-index:1}
+.roulette-wheel.spinning{animation:roulette-spin 2.2s cubic-bezier(.12,.75,.12,1)}
+@keyframes roulette-spin{from{transform:rotate(0)}to{transform:rotate(1800deg)}}
+.roulette-box button{width:100%;margin-top:8px}
+.roulette-box button:disabled{opacity:.5}
+.roulette-odds{margin:10px 0 4px!important;font-size:10px!important;color:#e3c77f!important}
