@@ -225,9 +225,11 @@ function extractCarListing(value) {
     price = Number(compact.replace(/[^\d]/g, "")) * multiplier;
     if (price) break;
   }
-  if (!Number.isSafeInteger(price) || price < 30000 || price > 1000000000) return null;
+  const make = brand?.[0] || model?.[0] || null;
+  // Публикуем только объявления с распознанной маркой/моделью и реальной ценой.
+  if (!make || !Number.isSafeInteger(price) || price < 30000 || price > 1000000000) return null;
   const year = text.match(/\b(19[89]\d|20[0-2]\d)\b/);
-  return { make: brand?.[0] || model?.[0] || null, price, year: year ? Number(year[1]) : null };
+  return { make, price, year: year ? Number(year[1]) : null };
 }
 function isValidCarListing(value) { return !!extractCarListing(value); }
 
@@ -328,6 +330,10 @@ async function ensureVipReadTable(env) {
 }
 
 async function saveTelegramListing(env, item) {
+  const parsed = extractCarListing(item.title);
+  if (!parsed) return { rejected: true };
+  item.price = parsed.price;
+  item.year = parsed.year ?? item.year ?? null;
   const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
   if (!existing) {
     const duplicate = await findDuplicateListing(env, item);
@@ -335,12 +341,13 @@ async function saveTelegramListing(env, item) {
   }
   const dedupeKey = normalizeListingTitle(item.title);
   await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url),dedupe_key=excluded.dedupe_key")
-    .bind(item.source, String(item.external_id), item.title, item.price || null, item.year || null, item.region || "", item.url, item.image_url || null, dedupeKey).run();
+    .bind(item.source, String(item.external_id), item.title, item.price, item.year || null, item.region || "", item.url, item.image_url || null, dedupeKey).run();
   if (!existing) {
     const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
     if (saved?.id) await env.DB.prepare("INSERT OR IGNORE INTO vip_new_listings(listing_id) VALUES(?)").bind(saved.id).run();
     await notifyVipUsers(env, item);
   }
+  return { created: !existing, duplicate: false };
 }
 async function ensureSourcesTable(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sources (
@@ -351,15 +358,36 @@ async function ensureSourcesTable(env) {
     config_json TEXT NOT NULL DEFAULT '{}',
     last_run TEXT,
     last_error TEXT,
+    last_checked_count INTEGER NOT NULL DEFAULT 0,
+    last_imported_count INTEGER NOT NULL DEFAULT 0,
+    last_rejected_count INTEGER NOT NULL DEFAULT 0,
+    total_imported INTEGER NOT NULL DEFAULT 0,
+    total_rejected INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`).run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS source_schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+  const migration = await env.DB.prepare("SELECT name FROM source_schema_migrations WHERE name='source_diagnostics_v1'").first();
+  if (!migration) {
+    const columns = [
+      "last_checked_count INTEGER NOT NULL DEFAULT 0",
+      "last_imported_count INTEGER NOT NULL DEFAULT 0",
+      "last_rejected_count INTEGER NOT NULL DEFAULT 0",
+      "total_imported INTEGER NOT NULL DEFAULT 0",
+      "total_rejected INTEGER NOT NULL DEFAULT 0"
+    ];
+    for (const column of columns) {
+      try { await env.DB.prepare("ALTER TABLE sources ADD COLUMN " + column).run(); }
+      catch (e) { if (!String(e.message || e).toLowerCase().includes("duplicate column")) throw e; }
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO source_schema_migrations(name) VALUES('source_diagnostics_v1')").run();
+  }
 }
 async function ingestTelegramMessage(env, message, kind) {
   await ensureSourcesTable(env);
   const chat = message?.chat;
   if (!chat) return;
   const username = String(chat.username || "").toLowerCase();
-  const sources = await env.DB.prepare("SELECT name,config_json FROM sources WHERE kind=? AND enabled=1").bind(kind).all();
+  const sources = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind=? AND enabled=1").bind(kind).all();
   const source = (sources.results || []).find(s => {
     try { const c = JSON.parse(s.config_json || "{}"); return (username && String(c.username || "").toLowerCase() === username) || (c.chat_id && String(c.chat_id) === String(chat.id)); } catch { return false; }
   });
@@ -367,17 +395,21 @@ async function ingestTelegramMessage(env, message, kind) {
   const raw = message.text || message.caption || "";
   const text = String(raw).replace(/\s+/g, " ").trim();
   const parsed = extractCarListing(text);
+  if (!parsed) {
+    await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=last_checked_count+1,last_rejected_count=last_rejected_count+1,total_rejected=total_rejected+1 WHERE id=?").bind(source.id).run();
+    return;
+  }
   await ensureVipFeedTable(env);
   await ensureListingDedupe(env);
   const photo = message.photo?.slice(-1)[0];
   const link = username ? "https://t.me/" + username + "/" + message.message_id : "https://t.me/c/" + String(chat.id).replace(/^-100/, "") + "/" + message.message_id;
-  await saveTelegramListing(env, {
+  const result = await saveTelegramListing(env, {
     source: source.name, external_id: String(chat.id) + "_" + message.message_id,
-    title: text.slice(0, 500),
-    price: parsed?.price ?? null,
-    year: parsed?.year ?? null, region: "", url: link,
-    image_url: photo?.file_id ? null : null
+    title: text.slice(0, 500), price: parsed.price, year: parsed.year ?? null,
+    region: "", url: link, image_url: photo?.file_id ? null : null
   });
+  await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=last_checked_count+1,last_imported_count=last_imported_count+?,total_imported=total_imported+? WHERE id=?")
+    .bind(result?.created ? 1 : 0,result?.created ? 1 : 0,source.id).run();
 }
 async function collectTelegramChannels(env) {
   await ensureSourcesTable(env);
@@ -385,13 +417,16 @@ async function collectTelegramChannels(env) {
   await ensureListingDedupe(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='telegram_channel' AND enabled=1 ORDER BY id LIMIT 20").all();
   const sources = rows.results || [];
-  // Проверяем до четырёх каналов одновременно, чтобы не ждать медленный источник.
+  // До четырёх публичных каналов проверяются одновременно; cron запускается каждую минуту.
   for (let offset = 0; offset < sources.length; offset += 4) {
     const batch = sources.slice(offset, offset + 4);
     await Promise.all(batch.map(async row => {
       let username = "";
       try { username = String(JSON.parse(row.config_json || "{}").username || "").replace(/^@/, ""); } catch {}
-      if (!username) return;
+      if (!username) {
+        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error='У источника отсутствует публичное имя Telegram.' WHERE id=?").bind(row.id).run();
+        return;
+      }
       try {
         const response = await fetch("https://t.me/s/" + encodeURIComponent(username), {
           headers: { "User-Agent": "Mozilla/5.0 AutoRadarBot/1.0" },
@@ -400,11 +435,15 @@ async function collectTelegramChannels(env) {
         if (!response.ok) throw new Error("Telegram вернул HTTP " + response.status);
         const html = await response.text();
         const items = parseTelegramPreview(html, username);
-        // Новые посты обрабатываем параллельно; дубликаты отсекаются до сохранения.
-        await Promise.all(items.map(item => saveTelegramListing(env, item)));
-        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
+        const validItems = items.filter(item => !!extractCarListing(item.title));
+        const rejected = items.length - validItems.length;
+        const results = await Promise.all(validItems.map(item => saveTelegramListing(env, item)));
+        const imported = results.filter(result => result?.created).length;
+        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL,last_checked_count=?,last_imported_count=?,last_rejected_count=?,total_imported=total_imported+?,total_rejected=total_rejected+? WHERE id=?")
+          .bind(items.length,imported,rejected,imported,rejected,row.id).run();
       } catch (e) {
-        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=? WHERE id=?").bind(String(e.message || e).slice(0, 300), row.id).run();
+        await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=?,last_checked_count=0,last_imported_count=0,last_rejected_count=0 WHERE id=?")
+          .bind(String(e.message || e).slice(0, 300), row.id).run();
       }
     }));
   }
@@ -413,6 +452,7 @@ async function collectVkGroups(env) {
   await ensureSourcesTable(env);
   const rows = await env.DB.prepare("SELECT id,name,config_json FROM sources WHERE kind='vk_group' AND enabled=1 ORDER BY id LIMIT 30").all();
   for (const row of rows.results || []) {
+    let checked = 0, rejected = 0, imported = 0;
     try {
       if (!env.VK_ACCESS_TOKEN) throw new Error("Не задан VK_ACCESS_TOKEN в Cloudflare Worker → Settings → Variables and Secrets.");
       const cfg = JSON.parse(row.config_json || "{}"), domain = String(cfg.domain || "").trim();
@@ -423,24 +463,27 @@ async function collectVkGroups(env) {
       if (data.error) throw new Error("VK API: " + (data.error.error_msg || "ошибка доступа") + " (код " + data.error.error_code + ")");
       for (const post of (data.response?.items || [])) {
         const body = String(post.text || "").replace(/\s+/g, " ").trim();
+        checked++;
         const parsed = extractCarListing(body);
+        if (!parsed) { rejected++; continue; }
         let photo = null;
         for (const attachment of (post.attachments || [])) if (attachment.type === "photo") {
           const sizes = attachment.photo?.sizes || [];
           photo = sizes.sort((a,b) => (b.width||0)*(b.height||0) - (a.width||0)*(a.height||0))[0]?.url || null;
           if (photo) break;
         }
-        await saveTelegramListing(env, { source: row.name, external_id: String(post.owner_id)+"_"+String(post.id), title: body.slice(0,500),
-          price: parsed?.price ?? null, year: parsed?.year ?? null,
-          region:"", url:"https://vk.com/wall"+post.owner_id+"_"+post.id, image_url:photo });
+        const result = await saveTelegramListing(env, { source: row.name, external_id: String(post.owner_id)+"_"+String(post.id), title: body.slice(0,500),
+          price: parsed.price, year: parsed.year ?? null, region:"", url:"https://vk.com/wall"+post.owner_id+"_"+post.id, image_url:photo });
+        if (result?.created) imported++;
       }
-      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL WHERE id=?").bind(row.id).run();
+      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL,last_checked_count=?,last_imported_count=?,last_rejected_count=?,total_imported=total_imported+?,total_rejected=total_rejected+? WHERE id=?")
+        .bind(checked,imported,rejected,imported,rejected,row.id).run();
     } catch(e) {
-      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=? WHERE id=?").bind(String(e.message||e).slice(0,300),row.id).run();
+      await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=?,last_checked_count=?,last_imported_count=?,last_rejected_count=? WHERE id=?")
+        .bind(String(e.message||e).slice(0,300),checked,imported,rejected,row.id).run();
     }
   }
 }
-
 async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -669,8 +712,8 @@ async function handle(req, env) {
     if (!(env.ADMIN_IDS || "").split(",").map(x => x.trim()).includes(uid)) return reply({ error: "Доступ запрещён" }, 403);
 
     if (path === "/api/admin/sources" && req.method === "GET") {
-      const result = await env.DB.prepare("SELECT id,name,kind,enabled,last_run,last_error,config_json FROM sources WHERE kind LIKE 'telegram_%' OR kind='vk_group' ORDER BY id DESC").all();
-      return reply({ items: (result.results || []).map(x => { let c={}; try{c=JSON.parse(x.config_json||"{}")}catch{} return {id:x.id,name:x.name,kind:x.kind,username:c.username||"",enabled:!!x.enabled,last_run:x.last_run,last_error:x.last_error}; }) });
+      const result = await env.DB.prepare("SELECT id,name,kind,enabled,last_run,last_error,last_checked_count,last_imported_count,last_rejected_count,total_imported,total_rejected,config_json FROM sources WHERE kind LIKE 'telegram_%' OR kind='vk_group' ORDER BY id DESC").all();
+      return reply({ items: (result.results || []).map(x => { let c={}; try{c=JSON.parse(x.config_json||"{}")}catch{} return {id:x.id,name:x.name,kind:x.kind,username:c.username||"",enabled:!!x.enabled,last_run:x.last_run,last_error:x.last_error,last_checked_count:Number(x.last_checked_count||0),last_imported_count:Number(x.last_imported_count||0),last_rejected_count:Number(x.last_rejected_count||0),total_imported:Number(x.total_imported||0),total_rejected:Number(x.total_rejected||0)}; }) });
     }
     if (path === "/api/admin/sources" && req.method === "POST") {
       const b = await req.json();
@@ -755,6 +798,10 @@ async function handle(req, env) {
       let imported = 0, duplicates = 0;
       for (const x of b.items) {
         if (!x.source || !x.external_id || !x.title || !x.url) continue;
+        const parsed = extractCarListing(x.title);
+        if (!parsed) continue;
+        x.price = parsed.price;
+        x.year = parsed.year ?? x.year ?? null;
         await ensureListingDedupe(env);
         const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(x.source, String(x.external_id)).first();
         if (!existing && await findDuplicateListing(env, x)) { duplicates++; continue; }
