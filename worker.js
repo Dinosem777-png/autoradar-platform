@@ -204,15 +204,15 @@ const CAR_MODEL_ALIASES = [
   ["Volvo", /\b(xc[\s-]?(?:60|90|70)|s[\s-]?(?:60|80)|v[\s-]?40)\b/i]
 ];
 function extractCarListing(value) {
-  const text = String(value || "").replace(/\\s+/g, " ").trim();
-  // Ищем сумму с валютой/обозначением или явным словом «цена».
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  // Цена обязательна; марка/модель не обязательны.
   // Форматы: 5000, 5 000, 5.000, 5000₽, 5 000 рублей, 5тыс, 5к,
   // 5.000тыс, 50.000к, 5.000р и аналогичные.
-  const number = "(\\\\d{1,3}(?:[\\\\s.,]\\\\d{3})+|\\\\d{4,12}|\\\\d{1,3})";
+  const number = "(\\d{1,3}(?:[\\s.,]\\d{3})+|\\d{4,12}|\\d{1,3})";
   const patterns = [
-    new RegExp("(?:цена|стоимость|за|от)\\\\s*[:\\\\-]?\\\\s*(" + number + ")\\\\s*(тыс(?:яч(?:а|и)?)?\\\\.?|к\\\\.?|₽|р(?:уб(?:лей|ля)?)?\\\\.?)?", "i"),
-    new RegExp("(" + number + ")\\\\s*(тыс(?:яч(?:а|и)?)?\\\\.?|к\\\\.?|₽|р(?:уб(?:лей|ля)?)?\\\\.?)", "i"),
-    new RegExp("\\\\b(" + number + ")\\\\b")
+    new RegExp("(?:цена|стоимость|за|от)\\s*[:\\-]?\\s*(" + number + ")\\s*(тыс(?:яч(?:а|и)?)?\\.?|к\\.?|₽|р(?:уб(?:лей|ля)?)?\\.?)?", "i"),
+    new RegExp("(" + number + ")\\s*(тыс(?:яч(?:а|и)?)?\\.?|к\\.?|₽|р(?:уб(?:лей|ля)?)?\\.?)", "i"),
+    new RegExp("\\b(" + number + ")\\b")
   ];
   let price = 0;
   for (let i = 0; i < patterns.length; i++) {
@@ -220,10 +220,9 @@ function extractCarListing(value) {
     if (!match) continue;
     const raw = match[1];
     const suffix = String(match[2] || "");
-    const digits = raw.replace(/[^\\\\d]/g, "");
+    const digits = raw.replace(/[^\d]/g, "");
     if (!digits) continue;
-    // 2012, 2020 и другие годы сами по себе не считаем ценой.
-    if (!suffix && /^(?:19\\\\d{2}|20[0-3]\\\\d)$/.test(digits)) continue;
+    if (!suffix && /^(?:19\d{2}|20[0-3]\d)$/.test(digits)) continue;
     const multiplier = /(?:тыс|к)/i.test(suffix) ? 1000 : 1;
     const amount = Number(digits) * multiplier;
     if (Number.isSafeInteger(amount) && amount >= 1000 && amount <= 10000000000) {
@@ -235,7 +234,7 @@ function extractCarListing(value) {
   const brand = CAR_BRANDS.find(([, re]) => re.test(text));
   const model = brand ? null : CAR_MODEL_ALIASES.find(([, re]) => re.test(text));
   const make = brand?.[0] || model?.[0] || null;
-  const year = text.match(/\\b(19[89]\\d|20[0-3]\\d)\\b/);
+  const year = text.match(/\b(19[89]\d|20[0-3]\d)\b/);
   return { make, price, year: year ? Number(year[1]) : null };
 }
 function isValidCarListing(value) { return !!extractCarListing(value); }
@@ -430,7 +429,7 @@ async function collectTelegramChannels(env) {
     const batch = sources.slice(offset, offset + 4);
     await Promise.all(batch.map(async row => {
       let username = "";
-      try { username = String(JSON.parse(row.config_json || "{}").username || "").replace(/^@/, "").replace(/\\/$/, ""); } catch {}
+      try { username = String(JSON.parse(row.config_json || "{}").username || "").replace(/^@/, "").replace(/\/$/, ""); } catch {}
       if (!username) {
         await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error='Не указано публичное имя Telegram. Для приватного чата нужен доступ бота.' WHERE id=?").bind(row.id).run();
         return;
