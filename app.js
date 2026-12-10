@@ -194,7 +194,8 @@ async function showAdminPanel() {
       <details class="admin-section" open>
         <summary>📡 Telegram-источники <span>Добавить каналы и группы</span></summary>
         <div class="admin-section-body">
-          <p class="muted compact-note">Каналы проверяются каждые 5 минут. Для групп добавьте бота и разрешите ему читать сообщения.</p>
+          <p class="muted compact-note">Открытые каналы проверяются автоматически каждую минуту. Для групп добавьте бота и разрешите ему читать сообщения. В базу попадают только объявления с распознанной маркой автомобиля и ценой.</p>
+          <button id="refreshSourceStatus" class="ghost compact-webhook" type="button">↻ Обновить статус источников</button>
           <form id="telegramSourceForm" class="compact-form">
             <select name="kind" aria-label="Тип источника"><option value="channel">Открытый канал</option><option value="group">Группа</option></select>
             <input name="username" required placeholder="@имя_канала или ссылка">
@@ -277,8 +278,11 @@ async function showAdminPanel() {
         box.innerHTML = items.length ? items.map(item => `
           <article class="car"><div style="width:100%">
             <h3>${esc(item.name)} <span class="badge">${item.kind === "telegram_group" ? "Группа" : "Канал"}</span></h3>
-            <p>${item.enabled ? "Включён" : "Отключён"} · ${item.last_run ? "Проверка: " + esc(item.last_run) : "Ещё не проверялся"}</p>
-            ${item.last_error ? '<p style="color:#ff9b9b">Ошибка: ' + esc(item.last_error) + '</p>' : ''}
+            <p>${item.enabled ? "Включён" : "Отключён"} · ${item.kind === "telegram_channel" ? "Автопроверка раз в минуту" : "Приём новых сообщений через бота"}</p>
+            <p class="muted">Последняя активность: ${item.last_run ? esc(item.last_run) : "пока не было"}</p>
+            <p class="muted">Проверено: ${Number(item.last_checked_count||0)} · новых авто: ${Number(item.last_imported_count||0)} · отсеяно: ${Number(item.last_rejected_count||0)}</p>
+            <p class="muted">Всего добавлено: ${Number(item.total_imported||0)} · всего отсеяно: ${Number(item.total_rejected||0)}</p>
+            ${item.last_error ? '<p style="color:#ff9b9b">Ошибка: ' + esc(item.last_error) + '</p>' : '<p style="color:#8bd5a8">Ошибок при последней проверке нет.</p>'}
             <button class="ghost source-toggle" data-id="${Number(item.id)}" type="button">${item.enabled ? "Отключить" : "Включить"}</button>
             <button class="ghost source-delete" data-id="${Number(item.id)}" type="button">Удалить</button>
           </div></article>`).join("") : '<div class="empty">Telegram-источники пока не добавлены.</div>';
@@ -304,6 +308,8 @@ async function showAdminPanel() {
           <article class="car"><div style="width:100%">
             <h3>${esc(item.name)} <span class="badge">ВКонтакте</span></h3>
             <p>${item.enabled ? "Включено" : "Отключено"} · ${item.last_run ? "Проверка: " + esc(item.last_run) : "Ещё не проверялось"}</p>
+            <p class="muted">Проверено: ${Number(item.last_checked_count||0)} · новых авто: ${Number(item.last_imported_count||0)} · отсеяно: ${Number(item.last_rejected_count||0)}</p>
+            <p class="muted">Всего добавлено: ${Number(item.total_imported||0)} · всего отсеяно: ${Number(item.total_rejected||0)}</p>
             ${item.last_error ? '<p style="color:#ff9b9b">Ошибка: ' + esc(item.last_error) + '</p>' : ''}
             <button class="ghost vk-toggle" data-id="${Number(item.id)}" type="button">${item.enabled ? "Отключить" : "Включить"}</button>
             <button class="ghost vk-delete" data-id="${Number(item.id)}" type="button">Удалить</button>
@@ -350,6 +356,10 @@ async function showAdminPanel() {
     await refreshUserModeration();
     await refreshTelegramSources();
     await refreshVkSources();
+    $("#refreshSourceStatus").onclick = async () => {
+      await refreshTelegramSources();
+      await refreshVkSources();
+    };
     $("#adminListingForm").addEventListener("submit", async event => {
       event.preventDefault();
       const form = Object.fromEntries(new FormData(event.currentTarget));
