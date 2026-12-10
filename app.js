@@ -8,7 +8,7 @@ let initError = "";
 let lastFilters = {};
 
 const $ = s => document.querySelector(s);
-const money = n => n == null ? "Цена не указана" : new Intl.NumberFormat("ru-RU").format(n) + " ₽";
+const money = n => n == null || Number(n) <= 0 ? "Цена не указана" : new Intl.NumberFormat("ru-RU").format(n) + " ₽";
 
 async function api(path, body) {
   const response = await fetch(API + path, {
