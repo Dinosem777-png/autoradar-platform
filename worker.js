@@ -336,17 +336,19 @@ async function ensureVipReadTable(env) {
 }
 
 async function saveTelegramListing(env, item) {
+  // Импортируем каждую публикацию из подключённого Telegram-источника.
+  // Цена и марка необязательны; 0 означает «цена не указана».
   const parsed = extractCarListing(item.title);
-  if (!parsed) return { rejected: true };
-  item.price = parsed.price;
-  item.year = parsed.year ?? item.year ?? null;
+  item.price = parsed?.price ?? (Number(item.price) || 0);
+  item.year = parsed?.year ?? item.year ?? null;
+  if (!String(item.title || "").trim()) item.title = "Публикация из Telegram";
   const existing = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
-  if (!existing) {
+  if (!existing && item.price > 0) {
     const duplicate = await findDuplicateListing(env, item);
     if (duplicate) return { duplicate: true, existing_id: duplicate.id };
   }
   const dedupeKey = normalizeListingTitle(item.title);
-  await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=COALESCE(excluded.price,listings.price),year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url),dedupe_key=excluded.dedupe_key")
+  await env.DB.prepare("INSERT INTO listings(source,external_id,title,price,year,region,url,image_url,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,price=CASE WHEN excluded.price>0 THEN excluded.price ELSE listings.price END,year=COALESCE(excluded.year,listings.year),url=excluded.url,image_url=COALESCE(excluded.image_url,listings.image_url),dedupe_key=excluded.dedupe_key")
     .bind(item.source, String(item.external_id), item.title, item.price, item.year || null, item.region || "", item.url, item.image_url || null, dedupeKey).run();
   if (!existing) {
     const saved = await env.DB.prepare("SELECT id FROM listings WHERE source=? AND external_id=?").bind(item.source, String(item.external_id)).first();
@@ -398,20 +400,16 @@ async function ingestTelegramMessage(env, message, kind) {
     try { const c = JSON.parse(s.config_json || "{}"); return (username && String(c.username || "").toLowerCase() === username) || (c.chat_id && String(c.chat_id) === String(chat.id)); } catch { return false; }
   });
   if (!source) return;
-  const raw = message.text || message.caption || "";
-  const text = String(raw).replace(/\s+/g, " ").trim();
-  const parsed = extractCarListing(text);
-  if (!parsed) {
-    await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=1,last_imported_count=0,last_rejected_count=1,total_rejected=total_rejected+1 WHERE id=?").bind(source.id).run();
-    return;
-  }
   await ensureVipFeedTable(env);
   await ensureListingDedupe(env);
+  const raw = message.text || message.caption || "";
+  const text = String(raw).replace(/\\s+/g, " ").trim() || "Публикация из Telegram";
+  const parsed = extractCarListing(text);
   const photo = message.photo?.slice(-1)[0];
   const link = username ? "https://t.me/" + username + "/" + message.message_id : "https://t.me/c/" + String(chat.id).replace(/^-100/, "") + "/" + message.message_id;
   const result = await saveTelegramListing(env, {
     source: source.name, external_id: String(chat.id) + "_" + message.message_id,
-    title: text.slice(0, 500), price: parsed.price, year: parsed.year ?? null,
+    title: text.slice(0, 500), price: parsed?.price ?? 0, year: parsed?.year ?? null,
     region: "", url: link, image_url: photo?.file_id ? null : null
   });
   await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=1,last_imported_count=?,last_rejected_count=0,total_imported=total_imported+? WHERE id=?")
@@ -442,9 +440,8 @@ async function collectTelegramChannels(env) {
         if (!response.ok) throw new Error("Telegram вернул HTTP " + response.status + ". Возможно, источник закрытый или недоступен.");
         const html = await response.text();
         const items = parseTelegramPreview(html, username);
-        const validItems = items.filter(item => !!extractCarListing(item.title));
-        const rejected = items.length - validItems.length;
-        const results = await Promise.all(validItems.map(item => saveTelegramListing(env, item)));
+        const results = await Promise.all(items.map(item => saveTelegramListing(env, item)));
+        const rejected = 0;
         const imported = results.filter(result => result?.created).length;
         await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_error=NULL,last_checked_count=?,last_imported_count=?,last_rejected_count=?,total_imported=total_imported+?,total_rejected=total_rejected+? WHERE id=?")
           .bind(items.length,imported,rejected,imported,rejected,row.id).run();
