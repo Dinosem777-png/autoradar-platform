@@ -396,7 +396,7 @@ async function ingestTelegramMessage(env, message, kind) {
   const text = String(raw).replace(/\s+/g, " ").trim();
   const parsed = extractCarListing(text);
   if (!parsed) {
-    await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=last_checked_count+1,last_rejected_count=last_rejected_count+1,total_rejected=total_rejected+1 WHERE id=?").bind(source.id).run();
+    await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=1,last_imported_count=0,last_rejected_count=1,total_rejected=total_rejected+1 WHERE id=?").bind(source.id).run();
     return;
   }
   await ensureVipFeedTable(env);
@@ -408,7 +408,7 @@ async function ingestTelegramMessage(env, message, kind) {
     title: text.slice(0, 500), price: parsed.price, year: parsed.year ?? null,
     region: "", url: link, image_url: photo?.file_id ? null : null
   });
-  await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=last_checked_count+1,last_imported_count=last_imported_count+?,total_imported=total_imported+? WHERE id=?")
+  await env.DB.prepare("UPDATE sources SET last_run=datetime('now'),last_checked_count=1,last_imported_count=?,last_rejected_count=0,total_imported=total_imported+? WHERE id=?")
     .bind(result?.created ? 1 : 0,result?.created ? 1 : 0,source.id).run();
 }
 async function collectTelegramChannels(env) {
